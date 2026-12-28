@@ -1,58 +1,35 @@
-// src/lib/backtest/data.ts
-
 import { Bar } from "./types";
 
 const cache = new Map<string, Bar[]>();
 
-export async function fetchBacktestData(ticker: string, requiredBars: number, startYear: number): Promise<{ status: "OK" | "INSUFFICIENT_DATA", bars: Bar[] }> {
-  const cacheKey = `${ticker}-${startYear}`;
-  
-  // If we already resolved and cached the OHLCV for this ticker, use it
-  if (cache.has(cacheKey)) {
-    const bars = cache.get(cacheKey)!;
-    if (bars.length >= requiredBars) {
-      return { status: "OK", bars };
-    } else {
-      return { status: "INSUFFICIENT_DATA", bars };
-    }
-  }
+type HistoryRow = { date: string; open: number; high: number; low: number; price: number; adj?: number; volume: number };
 
-  // Attempt fetch. For India, we might need suffixes if the base ticker fails or returns thin data.
-  const candidates = [ticker, `${ticker}.NS`, `${ticker}.BO`];
-  let bestBars: Bar[] = [];
+/** Scales every price by the same factor, so dividends count as reinvested. */
+export function toBars(rows: HistoryRow[]): Bar[] {
+  return rows
+    .map((h) => {
+      const k = h.adj && h.adj > 0 ? h.adj : 1;
+      return { date: h.date, open: h.open * k, high: h.high * k, low: h.low * k, close: h.price * k, volume: h.volume };
+    })
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+}
 
-  for (const cand of candidates) {
+/**
+ * Loads history for exactly this ticker. It never tries a similar name on another
+ * exchange: a short US history must not turn into a test of a different Indian company.
+ */
+export async function fetchBacktestData(ticker: string, requiredBars: number, startYear: number): Promise<{ status: "OK" | "INSUFFICIENT_DATA"; bars: Bar[] }> {
+  const key = `${ticker}-${startYear}`;
+  let bars = cache.get(key) ?? [];
+  if (bars.length === 0) {
     try {
-      const res = await fetch(`/api/quote?q=${encodeURIComponent(cand)}&startYear=${startYear}`);
-      if (!res.ok) continue;
-      const data = await res.json();
-      
-      const hist = data.historicalPrices || [];
-      if (hist.length > bestBars.length) {
-        bestBars = hist.map((h: any) => ({
-          date: h.date,
-          open: h.open,
-          high: h.high,
-          low: h.low,
-          close: h.price, // in route.ts, it maps h.close or h.adjClose to 'price'
-          volume: h.volume
-        })).sort((a: Bar, b: Bar) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      }
-
-      // If we got enough data, stop looking for fallbacks
-      if (bestBars.length >= requiredBars) {
-        break;
-      }
+      const res = await fetch(`/api/quote?q=${encodeURIComponent(ticker)}&startYear=${startYear}`);
+      if (res.ok) bars = toBars((await res.json()).historicalPrices ?? []);
     } catch (e) {
-      console.warn(`Failed to fetch ${cand} for backtest data:`, e);
+      console.warn(`Failed to fetch ${ticker} for the backtest:`, e);
     }
+    // A failed request is not remembered, so the next attempt can succeed.
+    if (bars.length > 0) cache.set(key, bars);
   }
-
-  cache.set(cacheKey, bestBars);
-
-  if (bestBars.length >= requiredBars) {
-    return { status: "OK", bars: bestBars };
-  } else {
-    return { status: "INSUFFICIENT_DATA", bars: bestBars };
-  }
+  return { status: bars.length >= requiredBars ? "OK" : "INSUFFICIENT_DATA", bars };
 }

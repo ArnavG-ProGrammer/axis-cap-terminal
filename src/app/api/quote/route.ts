@@ -59,6 +59,8 @@ export async function GET(req: Request) {
          high: h.high || h.close,
          low: h.low || h.close,
          price: h.close,
+         // Multiply a price by this to add back dividends paid since that day.
+         adj: h.adjClose > 0 && h.close > 0 ? h.adjClose / h.close : 1,
          volume: h.volume || 0
       })).filter((c: any) => c.price > 0);
 

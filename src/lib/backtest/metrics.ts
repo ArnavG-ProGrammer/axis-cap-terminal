@@ -7,7 +7,8 @@ export function calculateMetrics(
   grossCurve: number[],
   benchmarkCurve: number[],
   trades: Trade[],
-  annualRf: number
+  annualRf: number,
+  initialCapital: number
 ) {
   const dailyReturns = calculateDailyReturns(equityCurve);
   const benchReturns = calculateDailyReturns(benchmarkCurve);
@@ -25,7 +26,7 @@ export function calculateMetrics(
   const grossTotalReturn = (grossFinal - grossInitial) / grossInitial;
   const grossCagr = Math.pow(grossFinal / grossInitial, 1 / (years || 1)) - 1;
 
-  const benchInitial = benchmarkCurve[0];
+  const benchInitial = initialCapital; // bought at the first open, so day one counts
   const benchFinal = benchmarkCurve[benchmarkCurve.length - 1];
   const benchTotalReturn = (benchFinal - benchInitial) / benchInitial;
   const benchCagr = Math.pow(benchFinal / benchInitial, 1 / (years || 1)) - 1;
@@ -37,9 +38,10 @@ export function calculateMetrics(
   const sharpe = trades.length > 0 && annualVol > 0 ? (cagr - annualRf) / annualVol : 0;
   const benchSharpe = (benchCagr - annualRf) / (benchVol || 1);
 
-  const downReturns = dailyReturns.filter(r => r < 0);
-  const downsideDev = Math.sqrt(variance(downReturns)) * Math.sqrt(252);
-  const sortino = (cagr - annualRf) / (downsideDev || 1);
+  // Downside deviation averages squared shortfalls over every day, not only the losing ones.
+  const dailyRf = annualRf / 252;
+  const downsideDev = Math.sqrt(mean(dailyReturns.map(r => Math.min(0, r - dailyRf) ** 2))) * Math.sqrt(252);
+  const sortino = trades.length > 0 && downsideDev > 0 ? (cagr - annualRf) / downsideDev : 0;
 
   const maxDd = maxDrawdown(equityCurve);
   const calmar = cagr / Math.abs(maxDd.percent || 1);
@@ -68,7 +70,7 @@ export function calculateMetrics(
   const avgHoldingDays = numTrades > 0 ? totalDaysInMarket / numTrades : 0;
   const exposurePct = totalDaysInMarket / equityCurve.length;
 
-  const annualTurnover = exposurePct * (numTrades / (years || 1));
+  const annualTurnover = numTrades / (years || 1); // round trips a year, each using all the capital
 
   // Affine Cost Math
   const totalVariableCosts = trades.reduce((sum, t) => sum + t.variableCosts, 0);

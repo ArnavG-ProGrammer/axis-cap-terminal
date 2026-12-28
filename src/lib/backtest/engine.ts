@@ -123,7 +123,7 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 
   // 6. Metrics Calculation
   const annualRf = params.currency === "USD" ? 0.043 : 0.065;
-  const metrics = calculateMetrics(equityCurve, grossCurve, benchmarkCurve, trades, annualRf);
+  const metrics = calculateMetrics(equityCurve, grossCurve, benchmarkCurve, trades, annualRf, params.initialCapital);
 
   baseResult.benchmark = metrics.benchmark;
   baseResult.strategyStats = metrics.strategyStats;

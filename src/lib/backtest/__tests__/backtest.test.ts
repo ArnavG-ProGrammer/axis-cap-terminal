@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi, type Mock } from "vitest";
 import { runBacktest } from "../engine";
 import { fetchBacktestData } from "../data";
+import { calculateMetrics } from "../metrics";
 
 // Mock the fetcher for testing
 vi.mock("../data", () => ({
@@ -122,5 +123,31 @@ describe("When a rule never trades", () => {
     expect(res.strategyStats.numTrades).toBe(0);
     expect(res.strategyStats.sharpe).toBe(0);
     expect(res.verdict.winner).toBe("BUY_AND_HOLD");
+  });
+});
+
+describe("History and metrics", () => {
+  it("adds dividends back to every price of the day", async () => {
+    const { toBars } = await vi.importActual<typeof import("../data")>("../data");
+    const [bar] = toBars([{ date: "2020-01-01", open: 100, high: 110, low: 90, price: 105, adj: 0.9, volume: 5 }]);
+    expect(bar).toMatchObject({ open: 90, high: 99, low: 81, close: 94.5, volume: 5 });
+  });
+
+  it("loads the ticker it was asked for and no other", async () => {
+    const { fetchBacktestData: real } = await vi.importActual<typeof import("../data")>("../data");
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => { urls.push(u); return { ok: true, json: async () => ({ historicalPrices: [] }) }; }));
+    expect((await real("NEWCO", 300, 2020)).status).toBe("INSUFFICIENT_DATA");
+    vi.unstubAllGlobals();
+    expect(urls).toEqual(["/api/quote?q=NEWCO&startYear=2020"]);
+  });
+
+  it("measures downside deviation over every day", () => {
+    const curve = [100, 110, 99, 99, 108.9];
+    const trade = { entryDate: "", exitDate: "", entryPx: 1, exitPx: 1, returnPct: 0.1, holdingDays: 1, variableCosts: 0, fixedCosts: 0, side: "LONG" as const };
+    const { strategyStats: s, benchmark } = calculateMetrics(curve, curve, curve, [trade], 0, 100);
+    const downside = Math.sqrt(0.1 ** 2 / 5) * Math.sqrt(252); // one 10% fall in five days
+    expect(s.sortino).toBeCloseTo(s.cagr / downside, 6);
+    expect(benchmark.totalReturn).toBeCloseTo(0.089, 10);
   });
 });

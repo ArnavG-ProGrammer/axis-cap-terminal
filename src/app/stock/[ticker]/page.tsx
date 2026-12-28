@@ -945,7 +945,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
     const currentRequestId = ++backtestRequestId.current;
     
     const executeBacktest = async () => {
-      if (!ticker) return;
+      if (!ticker || activeTab !== 'backtest') return;
       setIsBacktesting(true);
       const stratMap: Record<string, StrategyName> = {
         "MACD Crossover": "MACD_CROSSOVER",
@@ -954,7 +954,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
       };
       const res = await runBacktest({
         ticker,
-        currency: (liveData?.financialData?.financialCurrency === "INR" || ticker.endsWith('.NS') || ticker.endsWith('.BO')) ? "INR" : "USD",
+        currency: ticker.endsWith('.NS') || ticker.endsWith('.BO') ? "INR" : "USD",
         strategy: stratMap[strategy] || "MACD_CROSSOVER",
         startYear,
         initialCapital: initialInv,
@@ -968,7 +968,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
       }
     };
     executeBacktest();
-  }, [ticker, strategy, startYear, initialInv, liveData?.financialData?.financialCurrency]);
+  }, [ticker, strategy, startYear, initialInv, activeTab]);
 
   // Execution Hook
   const handleSimulateExecution = async () => {
@@ -1618,7 +1618,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                  </button>
                </div>
                <h2 className="text-2xl font-semibold mb-2">Backtester</h2>
-               <p className="text-gray-400 text-sm mb-8 pr-32">Compares a simple trading rule with buying and holding. Costs and slippage are included. A rule that worked in the past may not work again.</p>
+               <p className="text-gray-400 text-sm mb-8 pr-32">Compares a simple trading rule with buying and holding. Fees, transaction taxes and slippage are included, and dividends count as reinvested on both sides. Capital gains tax is not. A rule that worked in the past may not work again.</p>
                
                <div className="w-full max-w-full min-w-0 overflow-x-hidden flex flex-col gap-6">
                  <div className="w-full flex flex-col md:flex-row gap-6 min-w-0 shrink-0">
