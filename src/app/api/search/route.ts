@@ -5,7 +5,7 @@ import { CACHE_CONFIG } from '@/lib/yahoo/config';
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
-    const q = url.searchParams.get('q');
+    const q = url.searchParams.get('q')?.trim().slice(0, 40);
 
     if (!q) {
       return NextResponse.json({ quotes: [] });

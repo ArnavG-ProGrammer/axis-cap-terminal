@@ -3,6 +3,7 @@ export const CACHE_CONFIG = {
   TTL_QUOTE: 60, // 60 seconds for live prices
   TTL_PROFILE: 86400, // 24 hours for fundamentals/financials
   TTL_SEARCH: 300, // 5 minutes for search results
+  TTL_NEWS: 600, // 10 minutes for each news feed
   TTL_STALE_BACKUP: 86400 * 3, // Keep stale backups for 3 days to survive long weekends
   
   // Resiliency

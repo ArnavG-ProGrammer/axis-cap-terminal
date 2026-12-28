@@ -40,9 +40,9 @@ export default function NewsPage() {
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-4 gap-4">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
-              <Newspaper className="text-[#34d74a]" size={28} /> Macro Research Terminal
+              <Newspaper className="text-[#34d74a]" size={28} /> Market news
             </h1>
-            <p className="text-gray-400 mt-1">Live market surveillance, algorithmic news parsing, and global broadcast streams powered by TradingView.</p>
+            <p className="text-gray-400 mt-1">Headlines from TradingView and public news feeds.</p>
           </div>
         </div>
 

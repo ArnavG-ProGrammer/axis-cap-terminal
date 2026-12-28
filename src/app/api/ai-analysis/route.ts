@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
+import { cleanSymbol } from '@/lib/api/symbols';
 
 const apiKey = process.env.GEMINI_API_KEY;
 // Google retires models often. Set GEMINI_MODEL to switch without a code change.
@@ -21,20 +22,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Malformed payload' }, { status: 400 });
     }
     
-    if (typeof body.ticker !== 'string' || body.ticker.length > 20 || !/^[A-Za-z0-9=.\-:]+$/.test(body.ticker)) {
+    const ticker = cleanSymbol(body.ticker);
+    if (!ticker) {
       return NextResponse.json({ error: 'Invalid ticker symbol' }, { status: 400 });
     }
     
-    // Ensure critical numerical fields are actually numbers and not excessively large (e.g. buffer overflows)
+    // Ensure critical numerical fields are actually numbers and not absurdly large
     const sanitizeNumber = (val: any) => typeof val === 'number' && isFinite(val) && val < 1e15 && val > -1e15 ? val : 0;
 
     const { 
-      ticker, currency, quoteType,
       price: rawPrice, pe: rawPe, marketCap: rawMarketCap, high52: rawHigh52, low52: rawLow52, 
       revenueGrowth: rawRev, beta: rawBeta, operatingMargins: rawOp, debtToEquity: rawDebt, 
       volume: rawVol, bookValue: rawBook, eps: rawEps, forwardPE: rawFpe, profitMargins: rawProf, 
       pegRatio: rawPeg, freeCashflow: rawFcf, dcfIntrinsic: rawDcf 
     } = body;
+
+    // Both go into the prompt, so only known shapes are let through.
+    const currency = /^[A-Z]{3}$/.test(body.currency) ? body.currency : '';
+    const quoteType = ['EQUITY', 'ETF', 'MUTUALFUND', 'INDEX', 'FUTURE', 'CRYPTOCURRENCY', 'CURRENCY'].includes(body.quoteType) ? body.quoteType : 'EQUITY';
 
     const price = sanitizeNumber(rawPrice);
     const pe = sanitizeNumber(rawPe);

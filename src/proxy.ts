@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 /**
- * Per-address limits for the routes that cost money or send email.
+ * Per-address limits: strict for routes that cost money or send email, loose for reads.
  * The counter lives in memory, so each server instance counts separately. It slows
  * casual abuse down. It is not a substitute for a shared store such as Redis.
  */
@@ -12,14 +12,18 @@ const LIMITS: Record<string, { max: number; windowMs: number }> = {
   '/api/optimize-portfolio': { max: 20, windowMs: 15 * 60 * 1000 },
 };
 
+/** Ceiling for ordinary reads. A heavy user of the site stays far below it. */
+const READS = { max: 400, windowMs: 5 * 60 * 1000 };
+
 const hits = new Map<string, { count: number; start: number }>();
 
 export function proxy(req: NextRequest) {
-  const limit = LIMITS[req.nextUrl.pathname];
-  if (!limit || req.method !== 'POST') return NextResponse.next();
+  const isRead = req.method === 'GET';
+  const limit = isRead ? READS : LIMITS[req.nextUrl.pathname];
+  if (!limit) return NextResponse.next();
 
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
-  const key = `${req.nextUrl.pathname}|${ip}`;
+  const key = `${isRead ? 'read' : req.nextUrl.pathname}|${ip}`;
   const now = Date.now();
 
   if (hits.size > 5000) {

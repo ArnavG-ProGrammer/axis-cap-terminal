@@ -4,18 +4,16 @@ import Parser from 'rss-parser';
 
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
+import { cleanSymbol } from '@/lib/api/symbols';
 
 export const dynamic = 'force-dynamic';
 
 const yahooFinance = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
-const parser = new Parser({
-  customFields: {
-    item: ['media:content', 'media:thumbnail', 'image']
-  }
+const parser = new Parser<object, { 'media:content'?: { $?: { url?: string } }; 'media:thumbnail'?: { $?: { url?: string } } }>({
+  timeout: 4000,
+  customFields: { item: ['media:content', 'media:thumbnail'] },
 });
 
-// A robust set of global financial feeds to ensure high density
-// Utilizing highly reliable Yahoo Finance sector endpoints to prevent Vercel timeouts
 const RSS_FEEDS = [
   'https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC,^DJI,^IXIC',
   'https://feeds.finance.yahoo.com/rss/2.0/headline?s=AAPL,MSFT,NVDA,GOOGL,AMZN,META',
@@ -27,74 +25,66 @@ const RSS_FEEDS = [
   'https://feeds.finance.yahoo.com/rss/2.0/headline?s=LLY,JNJ,UNH,MRK,ABBV',
   'https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664',
   'https://www.investing.com/rss/news_25.rss',
-  'https://www.investing.com/rss/news_287.rss'
+  'https://www.investing.com/rss/news_287.rss',
 ];
 
+interface Article {
+  title: string;
+  publisher: string;
+  link: string;
+  publishedAt: string;
+  thumbnail: string | null;
+  relatedTickers: string[];
+  type: string;
+  description: string;
+}
+
+const MAX_ARTICLES = 200;
+
+/** News about one ticker. */
+async function tickerNews(symbol: string): Promise<Article[]> {
+  const result = await cachedYahooFetch(`news:${symbol}`, () => yahooFinance.search(symbol, { newsCount: 30, quotesCount: 0 }), CACHE_CONFIG.TTL_NEWS);
+  return (result.news ?? []).map((a) => ({
+    title: a.title ?? '',
+    publisher: a.publisher ?? 'Yahoo Finance',
+    link: a.link ?? '',
+    publishedAt: a.providerPublishTime ? new Date(a.providerPublishTime).toISOString() : '',
+    thumbnail: a.thumbnail?.resolutions?.[0]?.url ?? null,
+    relatedTickers: a.relatedTickers ?? [symbol],
+    type: a.type ?? 'STORY',
+    description: '',
+  }));
+}
+
+/** One general feed, cached so that a busy dashboard does not reload it every minute. */
+async function feedNews(url: string): Promise<Article[]> {
+  return cachedYahooFetch(`rss:${url}`, async () => {
+    const feed = await parser.parseURL(url);
+    return feed.items.map((item) => ({
+      title: item.title ?? '',
+      publisher: feed.title ?? 'Market news',
+      link: item.link ?? '',
+      publishedAt: item.isoDate ?? '',
+      thumbnail: item['media:content']?.$?.url ?? item['media:thumbnail']?.$?.url ?? null,
+      relatedTickers: [],
+      type: 'STORY',
+      description: (item.contentSnippet ?? '').slice(0, 400),
+    }));
+  }, CACHE_CONFIG.TTL_NEWS);
+}
+
 export async function GET(req: Request) {
-  try {
-    const url = new URL(req.url);
-    const q = url.searchParams.get('q');
+  const raw = new URL(req.url).searchParams.get('q');
+  const symbol = cleanSymbol(raw);
+  if (raw && !symbol) return NextResponse.json({ news: [] });
 
-    let allNews: any[] = [];
-
-    // 1. Fetch via Yahoo Finance for the specific ticker
-    if (q) {
-      try {
-        const result = await cachedYahooFetch(`news:${q}`, () => yahooFinance.search(q, { newsCount: 30, quotesCount: 0 }), CACHE_CONFIG.TTL_SEARCH);
-        const yNews = (result.news || []).map((article: any) => ({
-          title: article.title || '',
-          publisher: article.publisher || 'Yahoo Finance',
-          link: article.link || '',
-          publishedAt: article.providerPublishTime
-            ? new Date(article.providerPublishTime).toISOString()
-            : new Date().toISOString(),
-          thumbnail: article.thumbnail?.resolutions?.[0]?.url || null,
-          relatedTickers: article.relatedTickers || [q],
-          type: article.type || 'STORY',
-          description: article.summary || article.preview || ''
-        }));
-        allNews = [...allNews, ...yNews];
-      } catch (e) {
-        console.error("Yahoo Finance news error:", e);
-      }
-    }
-
-    // 2. Aggregate from global institutional RSS feeds
-    try {
-      const feedPromises = RSS_FEEDS.map(async (feedUrl) => {
-        try {
-          const feed = await parser.parseURL(feedUrl);
-          return feed.items.map(item => ({
-            title: item.title || '',
-            publisher: feed.title || 'Market News',
-            link: item.link || '',
-            publishedAt: item.isoDate || item.pubDate || new Date().toISOString(),
-            thumbnail: (item as any)['media:content']?.$?.url || (item as any)['media:thumbnail']?.$?.url || null,
-            relatedTickers: [],
-            type: 'STORY',
-            description: item.contentSnippet || item.content || item.summary || ''
-          }));
-        } catch (e) {
-          console.warn(`Failed to parse RSS feed ${feedUrl}`);
-          return [];
-        }
-      });
-      
-      const rssResults = await Promise.all(feedPromises);
-      for (const rss of rssResults) {
-         allNews = [...allNews, ...rss];
-      }
-    } catch (e) {
-      console.error("RSS aggregation error:", e);
-    }
-
-    // 3. Deduplicate and Sort
-    const uniqueNews = Array.from(new Map(allNews.map(item => [item.title, item])).values());
-    uniqueNews.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
-
-    return NextResponse.json({ news: uniqueNews.slice(0, 1000) });
-  } catch (error: any) {
-    console.error('News API Error:', error);
-    return NextResponse.json({ news: [] });
+  // A company page gets news about that company only. Everything else gets the general feeds.
+  const loads = await Promise.allSettled(symbol ? [tickerNews(symbol)] : RSS_FEEDS.map(feedNews));
+  const unique = new Map<string, Article>();
+  for (const load of loads) {
+    if (load.status === 'rejected') { console.warn('News source failed:', load.reason?.message ?? load.reason); continue; }
+    for (const a of load.value) if (a.title && a.publishedAt && /^https?:\/\//.test(a.link) && !unique.has(a.title)) unique.set(a.title, a);
   }
+  const news = [...unique.values()].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, MAX_ARTICLES);
+  return NextResponse.json({ news });
 }

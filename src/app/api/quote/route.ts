@@ -4,6 +4,7 @@ import YahooFinance from 'yahoo-finance2';
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
 import { mainUnit } from '@/lib/money';
+import { cleanSymbol } from '@/lib/api/symbols';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -13,10 +14,10 @@ const yahooFinance = new YahooFinance({ suppressNotices: ['yahooSurvey', 'ripHis
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
-    const q = url.searchParams.get('q') || url.searchParams.get('symbol');
+    const q = cleanSymbol(url.searchParams.get('q') || url.searchParams.get('symbol'));
 
     if (!q) {
-      return NextResponse.json({ error: 'No query or symbol provided' }, { status: 400 });
+      return NextResponse.json({ error: 'A valid symbol is needed' }, { status: 400 });
     }
 
     try {
@@ -38,18 +39,18 @@ export async function GET(req: Request) {
       const wantsHistory = url.searchParams.get('history') !== '0';
 
       // 3. Fetch historical prices for backtester / extended charting
-      const startYearParam = url.searchParams.get('startYear');
+      const startYear = Number(url.searchParams.get('startYear'));
+      const hasStartYear = Number.isInteger(startYear) && startYear >= 1980 && startYear <= new Date().getFullYear();
       const period1Date = new Date();
       
-      if (startYearParam && !isNaN(Number(startYearParam))) {
-         const requestedYear = Number(startYearParam);
-         period1Date.setFullYear(requestedYear - 1);
+      if (hasStartYear) {
+         period1Date.setFullYear(startYear - 1);
          period1Date.setMonth(0, 1);
       } else {
          period1Date.setFullYear(period1Date.getFullYear() - 15); // Fallback robust maximum range
       }
       
-      const cacheKeyRange = startYearParam ? `historical:${q}:${startYearParam}` : `historical:${q}:max`;
+      const cacheKeyRange = hasStartYear ? `historical:v2:${q}:${startYear}` : `historical:${q}:max`;
 
       const historyDaily = !wantsHistory ? [] : await cachedYahooFetch(cacheKeyRange, () => yahooFinance.historical(q, {
         period1: period1Date,

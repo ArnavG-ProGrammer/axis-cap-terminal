@@ -4,6 +4,7 @@ import YahooFinance from 'yahoo-finance2';
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
 import { mainUnit } from '@/lib/money';
+import { cleanSymbolList } from '@/lib/api/symbols';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'No symbols provided' }, { status: 400 });
     }
 
-    const symbols = q.split(',').map(s => s.trim()).filter(Boolean);
+    const symbols = cleanSymbolList(q);
     if (symbols.length === 0) {
       return NextResponse.json({ quotes: [] });
     }
@@ -45,8 +46,8 @@ export async function GET(req: Request) {
     }));
 
     return NextResponse.json({ quotes: formatted });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Batch Quote API Error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Quotes are unavailable right now' }, { status: 500 });
   }
 }

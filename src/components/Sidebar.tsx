@@ -42,7 +42,7 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
       }
       setIsSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${searchQuery}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
         const data = await res.json();
         
         if (data.quotes) {

@@ -3,6 +3,7 @@ import YahooFinance from 'yahoo-finance2';
 
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
+import { cleanSymbol } from '@/lib/api/symbols';
 import { alignedReturns, covariance, inverseVolatilityWeights, portfolioVolatility, MIN_DAYS, type PriceSeries } from '@/lib/portfolio/inverseVol';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
     if (assets.length > MAX_ASSETS) {
       return NextResponse.json({ error: `This works for up to ${MAX_ASSETS} holdings at a time.` }, { status: 400 });
     }
-    if (!assets.every((a) => typeof a?.symbol === 'string' && /^[A-Za-z0-9=.\-^]{1,20}$/.test(a.symbol) && Number.isFinite(a.weight))) {
+    if (!assets.every((a) => cleanSymbol(a?.symbol) && Number.isFinite(a.weight))) {
       return NextResponse.json({ error: 'Invalid holdings.' }, { status: 400 });
     }
 

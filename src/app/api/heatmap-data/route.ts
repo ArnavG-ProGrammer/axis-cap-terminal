@@ -3,6 +3,7 @@ import YahooFinance from 'yahoo-finance2';
 
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
+import { cleanSymbolList } from '@/lib/api/symbols';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'No symbols provided' }, { status: 400 });
     }
 
-    const symbols = symbolsParam.split(',');
+    const symbols = cleanSymbolList(symbolsParam);
     
     // Make batched calls to avoid concurrent rate-limiting from Yahoo Finance
     let validQuotes: any[] = [];
