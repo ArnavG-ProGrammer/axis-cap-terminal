@@ -72,7 +72,7 @@ export default function NewsPage() {
                  <div className="flex items-center gap-3">
                     <div className="w-2.5 h-2.5 rounded-full bg-[#34d74a] animate-pulse"></div>
                     <h2 className="text-sm uppercase font-bold tracking-widest text-white">
-                      Live Wire
+                      TradingView headlines
                     </h2>
                  </div>
                  <span className="text-xs text-gray-500 font-bold tracking-widest uppercase">TradingView</span>
@@ -98,7 +98,7 @@ export default function NewsPage() {
                     <Newspaper className="text-[#34d74a]" size={18} />
                     <h2 className="text-sm uppercase font-bold tracking-widest text-white">Market news</h2>
                  </div>
-                 <span className="text-xs text-gray-500 font-bold tracking-widest uppercase">Aggregated Pipeline</span>
+                 <span className="text-xs text-gray-500 font-bold tracking-widest uppercase">Public feeds</span>
              </div>
              
              <div className="flex-1 relative overflow-y-auto bg-[#0a0a0a] p-6 space-y-4" id="news-scroll-container">

@@ -68,10 +68,10 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (currentResults.length > 0) {
-      router.push(`/stock/${currentResults[0].symbol}`);
+      router.push(`/stock/${encodeURIComponent(currentResults[0].symbol)}`);
       setSearchQuery('');
     } else if (searchQuery.trim()) {
-      router.push(`/stock/${searchQuery.toUpperCase()}`);
+      router.push(`/stock/${encodeURIComponent(searchQuery.trim().toUpperCase())}`);
       setSearchQuery('');
     }
   };
@@ -92,15 +92,15 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
 
   const navLinks = [
     { href: '/dashboard', icon: BarChart3, label: 'Dashboard' },
-    { href: '/explorer', icon: Compass, label: 'Surf Market' },
+    { href: '/explorer', icon: Compass, label: 'Explore' },
     { href: '/portfolio', icon: Briefcase, label: 'Portfolio' },
     { href: '/transactions', icon: History, label: 'Transactions' },
     { href: '/assets', icon: PieChart, label: 'Assets' },
-    { href: '/converter', icon: Repeat, label: 'FX Converter' },
-    { href: '/news', icon: Newspaper, label: 'Macro News' },
+    { href: '/converter', icon: Repeat, label: 'Currency converter' },
+    { href: '/news', icon: Newspaper, label: 'News' },
     { href: '/screener', icon: SlidersHorizontal, label: 'Screener' },
     { href: '/heatmap', icon: LayoutGrid, label: 'Heatmap' },
-    { href: '/calendar', icon: Calendar, label: 'Econ Calendar' },
+    { href: '/calendar', icon: Calendar, label: 'Calendar' },
   ];
 
   return (
@@ -114,13 +114,14 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
       <aside className={`fixed lg:sticky top-0 left-0 h-screen bg-[#0a0a0a] flex flex-col z-[60] overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? 'translate-x-0 w-64 border-r border-[#262626]' : '-translate-x-full lg:translate-x-0 w-64 lg:w-0 border-none'}`}>
         <div className="w-64 h-full flex flex-col">
           <div className="p-6 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-2 relative">
-          <div className="flex items-center justify-between mb-8 relative">
+          <div className="flex items-center justify-between mb-5 relative">
               <img 
                  src="/logo_transparent.png" 
                  alt="AXIS CAP" 
-                 className="w-[70%] px-2 h-auto object-contain filter drop-shadow-[0_0_15px_rgba(52,215,74,0.2)]" 
+                 className="w-[55%] px-2 h-auto object-contain filter drop-shadow-[0_0_15px_rgba(52,215,74,0.2)]" 
               />
               <button 
+                aria-label="Close menu"
                 className="text-gray-400 hover:text-white p-1"
                 onClick={() => setIsOpen && setIsOpen(false)}
               >
@@ -128,7 +129,7 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
               </button>
           </div>
           
-          <div className="relative mb-6">
+          <div className="relative mb-2">
             <form onSubmit={handleSearch} className="relative">
               <Search className="absolute left-3 top-3 text-gray-500" size={18} />
               <input 
@@ -136,7 +137,7 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-[#111] border border-[#262626] text-white rounded-md py-2.5 pl-10 pr-4 focus:outline-none focus:border-[#34d74a] transition-colors text-sm"
-                placeholder="Global Market Search..."
+                placeholder="Search for a company"
               />
               {isSearching && <Loader2 className="absolute right-3 top-3 text-gray-500 animate-spin" size={16} />}
             </form>
@@ -163,7 +164,7 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
                      currentResults.map((ticker, i) => (
                        <Link 
                          key={i} 
-                         href={`/stock/${ticker.symbol}`}
+                         href={`/stock/${encodeURIComponent(ticker.symbol)}`}
                          onClick={() => setTimeout(() => setSearchQuery(""), 150)}
                          className="px-4 py-3 hover:bg-[#1a1a1a] cursor-pointer flex flex-col border-b border-[#1a1a1a] last:border-0"
                        >
@@ -179,7 +180,7 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
                      ))
                    ) : (
                       <div className="p-4 text-sm text-gray-500 text-center">
-                        {isSearching ? "Querying Global Exchange..." : `No assets found.`}
+                        {isSearching ? "Searching..." : `Nothing found.`}
                       </div>
                    )}
                  </div>
@@ -188,14 +189,14 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
           </div>
         </div>
         
-        <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto custom-scrollbar min-h-0">
+        <nav className="flex-1 px-4 py-2 space-y-0.5 overflow-y-auto custom-scrollbar min-h-0">
           {navLinks.map((link) => {
             const isActive = pathname === link.href;
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-md transition-colors text-sm font-medium ${
+                className={`flex items-center gap-3 px-3 py-2 rounded-md transition-colors text-sm font-medium ${
                   isActive 
                     ? 'bg-white text-black' 
                     : 'text-gray-400 hover:text-white hover:bg-[#1a1a1a]'
@@ -228,29 +229,18 @@ export default function Sidebar({ isOpen, setIsOpen }: { isOpen?: boolean, setIs
             Settings
           </Link>
           <button 
-            id="secure-logout-btn"
-            onClick={async (e) => {
-              const btn = e.currentTarget;
-              const originalHtml = btn.innerHTML;
-              btn.innerHTML = '<div class="w-6 h-6 rounded-full bg-[#1a1a1a] flex items-center justify-center"><div class="w-3 h-3 border-2 border-white/20 border-t-white rounded-full animate-spin"></div></div> Syncing Data to Supabase...';
-              btn.disabled = true;
-              
-              // Simulate checking local queues to ensure all transactions/chats are safely flushed
-              await new Promise(r => setTimeout(r, 1200));
-              
+            onClick={async () => {
               const { supabase } = await import('@/lib/supabase');
               await supabase.auth.signOut();
-              
-              // Clear any local cache
+              // Leave nothing from this account behind on a shared computer.
               localStorage.clear();
               sessionStorage.clear();
-              
               router.push('/login');
-            }} 
+            }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-red-500 hover:bg-red-500/10 transition-colors text-sm font-medium mt-2 border border-transparent hover:border-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <div className="w-6 h-6 rounded-full bg-[#1a1a1a] flex items-center justify-center text-xs font-bold text-white"><LogOut size={12}/></div>
-            Secure Logout
+            Sign out
           </button>
         </div>
         </div>

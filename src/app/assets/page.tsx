@@ -107,9 +107,9 @@ export default function AssetsPage() {
       <div className="max-w-7xl mx-auto pb-20 space-y-6">
         
         {/* Header */}
-        <div className="flex justify-between items-end mb-10 border-b border-[#262626] pb-6">
+        <div className="flex flex-wrap justify-between items-end gap-4 mb-10 border-b border-[#262626] pb-6">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3 mb-2">
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white flex items-center gap-3 mb-2">
               <PieChartIcon className="text-[#34d74a]" size={28} /> Asset allocation
             </h1>
             <p className="text-gray-400 mt-1">How your holdings split by type, at the price you paid.</p>
@@ -119,7 +119,7 @@ export default function AssetsPage() {
              {isLoading ? (
                 <div className="h-10 flex items-center"><Loader2 className="animate-spin text-[#34d74a]" /></div>
              ) : (
-                <div className="text-4xl font-black text-[#34d74a]">{currencySymbol}{totalValue.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+                <div className="text-3xl md:text-4xl font-black text-[#34d74a]">{currencySymbol}{totalValue.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
              )}
           </div>
         </div>
@@ -149,9 +149,9 @@ export default function AssetsPage() {
            </div>
 
            {/* Metrics Legend Block */}
-           <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-8 shadow-2xl flex flex-col justify-center gap-4 relative overflow-hidden">
+           <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-5 md:p-8 shadow-2xl flex flex-col justify-center gap-4 relative overflow-hidden">
               <div className="absolute top-0 left-0 w-1.5 h-full bg-[#34d74a]/20"></div>
-              <h3 className="text-sm text-gray-500 font-bold uppercase tracking-widest border-b border-[#262626] pb-2 mb-2">Exposure Distribution</h3>
+              <h3 className="text-sm text-gray-500 font-bold uppercase tracking-widest border-b border-[#262626] pb-2 mb-2">By type</h3>
               
               {isLoading ? (
                  <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-[#34d74a]" /></div>
@@ -160,9 +160,9 @@ export default function AssetsPage() {
                     <div key={i} className="flex items-center justify-between p-3 rounded-lg bg-[#111] border border-[#262626] group hover:border-gray-500 transition-colors">
                        <div className="flex items-center gap-3">
                           <div className="w-3 h-3 rounded-full shadow-inner" style={{ backgroundColor: c.color }}></div>
-                          <span className="text-white font-bold text-sm tracking-wider">{c.name}</span>
+                          <span className="text-white font-bold text-sm">{c.name}</span>
                        </div>
-                       <div className="flex items-center gap-6">
+                       <div className="flex items-center gap-3 sm:gap-6 shrink-0">
                           <span className="text-gray-400 font-mono text-sm">{currencySymbol}{c.value.toLocaleString('en-US', {maximumFractionDigits: 0})}</span>
                           <span className="w-16 text-right font-black" style={{ color: c.color }}>{c.percent.toFixed(1)}%</span>
                        </div>
@@ -170,7 +170,7 @@ export default function AssetsPage() {
                  ))
               )}
               {!isLoading && categories.length === 0 && (
-                 <div className="text-gray-500 text-sm mt-4">No active footprint found in the database.</div>
+                 <div className="text-gray-500 text-sm mt-4">You have not added any holdings yet.</div>
               )}
            </div>
 

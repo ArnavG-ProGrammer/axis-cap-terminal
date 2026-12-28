@@ -158,7 +158,7 @@ export default function SettingsPage() {
                  user?.app_metadata?.provider === "twitter" ? "⬛ X / Twitter" :
                  "📧 Email & Password"}
               </span>
-              <span className="text-[10px] text-gray-500 font-mono uppercase tracking-wider">Verified ✓</span>
+              {user?.email_confirmed_at && <span className="text-xs text-gray-400">Email confirmed</span>}
             </div>
           </div>
         </section>

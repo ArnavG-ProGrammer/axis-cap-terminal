@@ -15,8 +15,13 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
   const router = useRouter();
   const pathname = usePathname();
   const { isAuthenticated, user } = useAuth();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Open beside the page on a laptop, closed on a phone where it would cover the page.
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
   const [showTcs, setShowTcs] = useState(false);
+
+  useEffect(() => {
+    if (window.innerWidth < 1024) setIsSidebarOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     // Strict Global Auth Enforcement
@@ -59,7 +64,7 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
       <Sidebar isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} />
       <div className="flex flex-col min-w-0 relative bg-[#000000] w-full max-w-[100vw]">
         <TopNav onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} isSidebarOpen={isSidebarOpen} />
-        <main className="flex-1 overflow-x-hidden overflow-y-auto mt-16 p-4 sm:p-6 lg:p-10 relative" style={{ WebkitOverflowScrolling: 'touch' }}>
+        <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-10 relative" style={{ WebkitOverflowScrolling: 'touch' }}>
           <div className="max-w-[1600px] mx-auto w-full">
             {children}
           </div>

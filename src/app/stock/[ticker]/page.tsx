@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, use, useRef, useEffect } from "react";
+import React, { useState, use, useRef, useEffect, useMemo } from "react";
 import Head from "next/head";
 import { ArrowLeft, ChevronDown, Check, TrendingUp, TrendingDown, AlignLeft, BarChart2, X, Info, Camera } from "lucide-react";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { Tooltip as UITooltip } from "@/components/Tooltip";
 import ValuationPanel, { money } from "@/components/ValuationPanel";
 import { toValuationInputs } from "@/lib/valuation/fromQuote";
+import { buildChart, compareSeries, type TimeRange } from "@/lib/chart/series";
 import { SingleTicker } from "react-ts-tradingview-widgets";
 
 // Bulletproof React integration using TradingView's official Light Client (tv.js) constructor
@@ -78,8 +79,8 @@ function CompareChartRenderer({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     setLoading(true);
-    fetch(`/api/quote?q=${symbol}`)
-      .then(r => r.json())
+    fetch(`/api/quote?q=${encodeURIComponent(symbol)}`)
+      .then(r => r.ok ? r.json() : null)
       .then(d => { setData(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, [symbol]);
@@ -126,7 +127,7 @@ const Candle = ({ x, y, width, height, payload }: any) => {
   );
 };
 
-import { AreaChart, ComposedChart, Area, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Brush, CartesianGrid } from 'recharts';
+import { AreaChart, ComposedChart, Area, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
@@ -147,7 +148,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
           <span className="text-gray-500 uppercase font-black">Close</span>
           <span className="font-mono font-bold text-right" style={{color}}>{data.close?.toFixed(2)}</span>
           <span className="text-gray-500 uppercase font-black mt-2">Volume</span>
-          <span className="text-white font-mono text-right mt-2">{data.rawVolume?.toLocaleString()}</span>
+          <span className="text-white font-mono text-right mt-2">{data.volume?.toLocaleString()}</span>
         </div>
       </div>
     );
@@ -155,8 +156,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   return null;
 };
 
-function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: any[], intraday?: any[], mediumTerm?: any[], baseSymbol?: string }) {
-  type TimeRange = '1H' | '6H' | '1D' | '5D' | '1M' | '6M' | '1Y' | '5Y';
+function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data?: any[], intraday?: any[], mediumTerm?: any[], baseSymbol?: string }) {
   const [timeRange, setTimeRange] = useState<TimeRange>('1D');
   const [chartType, setChartType] = useState<'line' | 'candle'>('candle');
   
@@ -176,10 +176,15 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
   useEffect(() => {
     compareTickers.forEach(ticker => {
       if (!compareData[ticker]) {
-        fetch(`/api/quote?q=${ticker}`)
-          .then(res => res.json())
+        fetch(`/api/quote?q=${encodeURIComponent(ticker)}`)
+          .then(res => res.ok ? res.json() : Promise.reject(res.status))
+          .catch(() => {
+             alert(`Prices for ${ticker} could not be loaded.`);
+             setCompareTickers(prev => prev.filter(t => t !== ticker));
+             return null;
+          })
           .then(d => {
-             setCompareData(prev => ({ ...prev, [ticker]: {
+             if (d) setCompareData(prev => ({ ...prev, [ticker]: {
                 data: d.historicalPrices || [],
                 intraday: d.intradayPrices || [],
                 mediumTerm: d.mediumTermPrices || []
@@ -189,213 +194,44 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
     });
   }, [compareTickers]);
   
-  const activeData = (timeRange === '1H' || timeRange === '6H' || timeRange === '1D' || timeRange === '5D') && intraday && intraday.length > 0 ? intraday : 
-                     (timeRange === '1M' || timeRange === '6M') && mediumTerm && mediumTerm.length > 0 ? mediumTerm : data;
+  const feeds = { data, intraday, mediumTerm };
+  const points = useMemo(() => buildChart(timeRange, { data, intraday, mediumTerm }), [timeRange, data, intraday, mediumTerm]);
 
-  if (!activeData || activeData.length === 0) {
+  if (points.length === 0) {
     return (
-      <div className="flex items-center justify-center h-full text-gray-500 font-mono text-sm bg-[#0a0a0a]">
-        <div className="flex flex-col items-center gap-2">
-           <div className="w-8 h-8 border-2 border-[#34d74a]/20 border-t-[#34d74a] rounded-full animate-spin" />
-           <span>Loading chart...</span>
-        </div>
+      <div className="flex items-center justify-center h-full text-gray-400 text-sm bg-[#0a0a0a]">
+        {feeds.data === undefined ? "Loading the chart..." : "No price history is available."}
       </div>
     );
   }
-  
-  // INDICATOR CALCULATION ENGINE
-  const calculateVWAP = (prices: number[], volumes: number[]) => {
-    let cumPV = 0, cumV = 0;
-    return prices.map((p, i) => {
-      cumPV += p * (volumes[i] || 1);
-      cumV += (volumes[i] || 1);
-      return cumPV / cumV;
-    });
-  };
-
-  const calculateEMA = (prices: number[], period: number) => {
-    const k = 2 / (period + 1);
-    let ema = prices[0];
-    const results = [ema];
-    for (let i = 1; i < prices.length; i++) {
-      ema = prices[i] * k + (ema * (1 - k));
-      results.push(ema);
-    }
-    return results;
-  };
-
-  const calculateRSI = (prices: number[], period: number = 14) => {
-    const rsi = new Array(prices.length).fill(50);
-    if (prices.length < period) return rsi;
-    let avgGain = 0, avgLoss = 0;
-    for (let i = 1; i <= period; i++) {
-      const d = prices[i] - prices[i - 1];
-      if (d >= 0) avgGain += d; else avgLoss -= d;
-    }
-    avgGain /= period; avgLoss /= period;
-    rsi[period] = 100 - (100 / (1 + (avgGain / (avgLoss || 1))));
-    for (let i = period + 1; i < prices.length; i++) {
-      const d = prices[i] - prices[i - 1];
-      const g = d >= 0 ? d : 0, l = d < 0 ? -d : 0;
-      avgGain = (avgGain * (period - 1) + g) / period;
-      avgLoss = (avgLoss * (period - 1) + l) / period;
-      rsi[i] = 100 - (100 / (1 + (avgGain / (avgLoss || 1))));
-    }
-    return rsi;
-  };
-
-  const pArr = activeData.map(d => d.price || 0);
-  const vArr = activeData.map(d => d.volume || 1);
-  const ema12 = calculateEMA(pArr, 12);
-  const ema26 = calculateEMA(pArr, 26);
-  const ema50 = calculateEMA(pArr, 50);
-  const rsiArr = calculateRSI(pArr);
-  const macdArr = ema12.map((v, i) => v - ema26[i]);
-  const sigArr = calculateEMA(macdArr, 9);
-  
-  // Calculate VWAP strictly on the active window so it firmly hugs the price
-  let cumPV = 0, cumV = 0;
-  const vwapArr = pArr.map((p, i) => {
-    cumPV += p * vArr[i];
-    cumV += vArr[i];
-    return cumPV / cumV;
-  });
-
-  let slicedData = activeData;
-  if (timeRange === '1H') {
-    slicedData = slicedData.slice(-12);
-  } else if (timeRange === '6H') {
-    slicedData = slicedData.slice(-72);
-  } else if (timeRange === '1M') {
-    slicedData = slicedData.slice(-154);
-  } else if (timeRange === '6M') {
-    slicedData = slicedData.slice(-924);
-  } else if (timeRange === '1Y') {
-    slicedData = slicedData.slice(-252);
-  } else if (timeRange === '1D') {
-    const lastDateStr = new Date(slicedData[slicedData.length - 1]?.date || Date.now()).toDateString();
-    slicedData = slicedData.filter(d => new Date(d.date).toDateString() === lastDateStr);
-  }
 
   const isComparing = compareTickers.length > 0;
-  const baseStartPrice = slicedData[0]?.price || 1;
+  const times = points.map((p) => p.time);
+  const compared = Object.fromEntries(compareTickers.map((t) => [t, compareData[t] ? compareSeries(timeRange, compareData[t], times) : []]));
 
-  // Process comparison arrays based on active time range
-  const activeCompareData: Record<string, any[]> = {};
-  compareTickers.forEach(ticker => {
-     if (compareData[ticker]) {
-        const cData = compareData[ticker];
-        let cActive = (timeRange === '1H' || timeRange === '6H' || timeRange === '1D' || timeRange === '5D') && cData.intraday && cData.intraday.length > 0 ? cData.intraday : 
-                     (timeRange === '1M' || timeRange === '6M') && cData.mediumTerm && cData.mediumTerm.length > 0 ? cData.mediumTerm : cData.data;
-        
-        // Slice the compare data identically to approximate matching
-        if (timeRange === '1H') cActive = cActive.slice(-12);
-        else if (timeRange === '6H') cActive = cActive.slice(-72);
-        else if (timeRange === '1M') cActive = cActive.slice(-154);
-        else if (timeRange === '6M') cActive = cActive.slice(-924);
-        else if (timeRange === '1Y') cActive = cActive.slice(-252);
-        else if (timeRange === '1D') {
-           const lds = new Date(cActive[cActive.length - 1]?.date || Date.now()).toDateString();
-           cActive = cActive.filter((d:any) => new Date(d.date).toDateString() === lds);
-        }
-        activeCompareData[ticker] = cActive;
-     }
-  });
+  const labelFormat: Intl.DateTimeFormatOptions =
+    timeRange === '1H' || timeRange === '6H' || timeRange === '1D' ? { hour: '2-digit', minute: '2-digit' }
+    : timeRange === '5D' ? { weekday: 'short', hour: '2-digit' }
+    : timeRange === '5Y' ? { month: 'short', year: 'numeric' }
+    : { month: 'short', day: 'numeric' };
 
-  const formattedData = slicedData.map((d, i) => {
-    // We need the original index to access the ema/vwap arrays correctly since they were mapped from activeData
-    // Let's find the offset
-    const originalIndex = activeData.length - slicedData.length + i;
-    const dateObj = new Date(d.date);
-    let dateLabel = '';
-    
-    if (timeRange === '1H' || timeRange === '1D') {
-      dateLabel = dateObj.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
-    } else if (timeRange === '6H' || timeRange === '5D') {
-      dateLabel = dateObj.toLocaleDateString(undefined, { weekday: 'short', hour: '2-digit' });
-    } else if (timeRange === '5Y') {
-      dateLabel = dateObj.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-    } else {
-      dateLabel = dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    }
+  const formattedData = points.map((p, i) => ({
+    ...p,
+    date: new Date(p.time).toLocaleString(undefined, labelFormat),
+    price: isComparing ? (p.close / points[0].close - 1) * 100 : p.close,
+    ...Object.fromEntries(compareTickers.map((t) => [`${t}_price`, compared[t][i] ?? null])),
+  }));
 
-    const price = Number((d.close || d.price).toFixed(2));
-    const percentChange = ((price - baseStartPrice) / baseStartPrice) * 100;
-
-    const res: any = {
-      rawDate: dateObj,
-      rawVolume: d.volume || 1,
-      open: Number((d.open || d.price).toFixed(2)),
-      high: Number((d.high || d.price).toFixed(2)),
-      low: Number((d.low || d.price).toFixed(2)),
-      close: price,
-      date: dateLabel,
-      price: isComparing ? percentChange : price,
-      ema50: Number(ema50[i].toFixed(2)),
-      vwap: Number(vwapArr[i].toFixed(2)),
-      rsi: Number(rsiArr[i].toFixed(2)),
-      macd: Number(macdArr[i].toFixed(4)),
-      signal: Number(sigArr[i].toFixed(4)),
-      hist: Number((macdArr[i] - sigArr[i]).toFixed(4))
-    };
-
-    // Add compare data points mapped by time/index
-    compareTickers.forEach(ticker => {
-       if (activeCompareData[ticker] && activeCompareData[ticker].length > 0) {
-          // Align by index approximation for simplicity, or timestamp if exact
-          const cDataArr = activeCompareData[ticker];
-          // Try to match date or fallback to proportion index
-          let matchIndex = Math.floor((i / activeData.length) * cDataArr.length);
-          if (matchIndex >= cDataArr.length) matchIndex = cDataArr.length - 1;
-          const cStartPrice = cDataArr[0]?.close || cDataArr[0]?.price || 1;
-          const cPrice = cDataArr[matchIndex]?.close || cDataArr[matchIndex]?.price || cStartPrice;
-          res[`${ticker}_price`] = ((cPrice - cStartPrice) / cStartPrice) * 100;
-       }
-    });
-
-    return res;
-  });
-
-  // Ensure indicators and price are fully enclosed in the domain bounds
-  const getMinMax = () => {
-    if (!formattedData.length) return { min: 0, max: 100 };
-    let min = Infinity;
-    let max = -Infinity;
-    formattedData.forEach(d => {
-      // Main price
-      const p = d.price;
-      if (p < min) min = p;
-      if (p > max) max = p;
-      
-      // Indicators (only use absolute prices if NOT comparing)
-      if (!isComparing) {
-         if (d.vwap < min) min = d.vwap;
-         if (d.vwap > max) max = d.vwap;
-         if (d.ema50 < min) min = d.ema50;
-         if (d.ema50 > max) max = d.ema50;
-         if (d.low < min) min = d.low;
-         if (d.high > max) max = d.high;
-      }
-      
-      // Compare prices
-      compareTickers.forEach(t => {
-         const cp = d[`${t}_price`];
-         if (cp !== undefined) {
-           if (cp < min) min = cp;
-           if (cp > max) max = cp;
-         }
-      });
-    });
-    return { min, max };
-  };
-
-  const { min: minP, max: maxP } = getMinMax();
-  const pad = (maxP - minP) * 0.1 || 1;
-  const clampedMin = isComparing ? minP - pad : Math.max(0, minP - pad);
-  const clampedMax = maxP + pad;
-
-  const minMacd = formattedData.length ? Math.min(...formattedData.map(d => Math.min(d.macd || 0, d.signal || 0))) : -1;
-  const maxMacd = formattedData.length ? Math.max(...formattedData.map(d => Math.max(d.macd || 0, d.signal || 0))) : 1;
+  // Keep every line that is drawn inside the frame.
+  const shown = isComparing
+    ? formattedData.flatMap((d) => [d.price, ...compareTickers.map((t) => (d as Record<string, unknown>)[`${t}_price`] as number | null)])
+    : points.flatMap((p) => [p.low, p.high, showEMA ? p.ema50 : null, showVWAP ? p.vwap : null]);
+  const values = shown.filter((v): v is number => v !== null);
+  const [minP, maxP] = [Math.min(...values), Math.max(...values)];
+  const pad = (maxP - minP) * 0.06 || 1;
+  const priceDomain: [number, number] = [minP - pad, maxP + pad];
+  const maxVolume = Math.max(...points.map((p) => p.volume), 1);
+  const macdRange = Math.max(...points.flatMap((p) => [p.macd, p.signal, p.hist]).map((v) => Math.abs(v ?? 0)), 0.01) * 1.2;
 
   const formatYAxis = (val: number) => {
     if (isComparing) return `${val > 0 ? '+' : ''}${val.toFixed(2)}%`;
@@ -420,7 +256,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
       {/* Chart Toolbar */}
       <div className="px-4 sm:px-6 py-3 bg-[#111] border-b border-white/5 flex flex-wrap items-center justify-between z-30 gap-y-3">
         <div className="flex flex-wrap items-center gap-2">
-           <div className="flex gap-1">
+           <div className="flex flex-wrap gap-1">
               {(['1H', '6H', '1D', '5D', '1M', '6M', '1Y', '5Y'] as TimeRange[]).map(r => (
                 <button key={r} onClick={() => setTimeRange(r)} className={`px-3 sm:px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${timeRange === r ? 'bg-[#34d74a] text-black shadow-[0_0_15px_rgba(52,215,74,0.4)]' : 'bg-[#1a1a1a] text-gray-400 hover:text-white'}`}>{r === '5Y' ? 'MAX' : r}</button>
               ))}
@@ -460,11 +296,11 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
                <div className="w-2 h-2 rounded-full bg-[#00d4a0]"></div>
                <span className="text-xs font-bold text-white">{baseSymbol || 'Base'}</span>
                <span className={`text-xs ml-2 ${formattedData[formattedData.length-1]?.price >= 0 ? 'text-[#34d74a]' : 'text-red-500'}`}>
-                  {formattedData[formattedData.length-1]?.price > 0 ? '+' : ''}{formattedData[formattedData.length-1]?.price.toFixed(2)}%
+                  {formattedData[formattedData.length-1].price > 0 ? '+' : ''}{formattedData[formattedData.length-1].price.toFixed(2)}%
                </span>
             </div>
             {compareTickers.map((t, i) => {
-               const latestCP = formattedData[formattedData.length-1]?.[`${t}_price`] || 0;
+               const latestCP = compared[t][points.length - 1] ?? 0;
                return (
                   <div key={t} className="flex items-center gap-2 bg-[#111]/80 backdrop-blur px-3 py-1.5 rounded border border-[#262626] pointer-events-auto">
                      <div className="w-2 h-2 rounded-full" style={{backgroundColor: compareColors[i]}}></div>
@@ -485,12 +321,12 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
           <ComposedChart data={formattedData} barGap="-100%" margin={{ top: 20, right: 10, left: -10, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={true} horizontal={true} />
             <XAxis dataKey="date" stroke="#262626" tick={{ fill: '#555', fontSize: 10 }} tickLine={false} minTickGap={30} axisLine={false} />
-            <YAxis yAxisId="price" domain={['dataMin', 'dataMax']} orientation="right" stroke="transparent" tick={{ fill: '#888', fontSize: 11, fontWeight: 'bold' }} tickLine={false} tickFormatter={formatYAxis} />
-            <YAxis yAxisId="vol" domain={[0, 'dataMax * 6']} orientation="left" hide />
+            <YAxis yAxisId="price" domain={priceDomain} allowDataOverflow orientation="right" stroke="transparent" tick={{ fill: '#888', fontSize: 11, fontWeight: 'bold' }} tickLine={false} tickFormatter={formatYAxis} />
+            <YAxis yAxisId="vol" domain={[0, maxVolume * 6]} orientation="left" hide />
             
             <Tooltip content={isComparing ? undefined : <CustomTooltip />} cursor={{ stroke: 'rgba(255,255,255,0.3)', strokeWidth: 1, strokeDasharray: '3 3', fill: 'transparent' }} isAnimationActive={false} />
             
-            {!isComparing && <Bar yAxisId="vol" dataKey="rawVolume" fill="rgba(255,255,255,0.08)" isAnimationActive={false} />}
+            {!isComparing && <Bar yAxisId="vol" dataKey="volume" fill="rgba(255,255,255,0.08)" isAnimationActive={false} />}
             {!isComparing && showEMA && <Line yAxisId="price" type="monotone" dataKey="ema50" stroke="#ffcc00" strokeWidth={1} dot={false} isAnimationActive={false} />}
             {!isComparing && showVWAP && <Line yAxisId="price" type="monotone" dataKey="vwap" stroke="#06b6d4" strokeWidth={1} strokeDasharray="4 4" dot={false} isAnimationActive={false} />}
             
@@ -513,10 +349,10 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
            {/* MACD Panel */}
            {showMACD && (
              <div className="flex-1 border-b border-white/5 relative min-h-[80px]">
-                <div className="absolute top-2 left-4 z-10 text-[9px] font-black text-gray-500 uppercase tracking-widest">MACD Logic</div>
+                <div className="absolute top-2 left-4 z-10 text-[9px] font-black text-gray-500 uppercase tracking-widest">MACD (12, 26, 9)</div>
                 <ResponsiveContainer width="100%" height="100%">
                    <AreaChart data={formattedData} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
-                      <YAxis orientation="right" domain={[minMacd * 1.2, maxMacd * 1.2]} tick={{ fill: '#444', fontSize: 9 }} stroke="#262626" tickLine={false} tickFormatter={(val) => val.toFixed(2)} />
+                      <YAxis orientation="right" domain={[-macdRange, macdRange]} tick={{ fill: '#444', fontSize: 9 }} stroke="#262626" tickLine={false} tickFormatter={(val) => val.toFixed(2)} />
                       <Tooltip contentStyle={{ display: 'none' }} />
                       <Area type="step" dataKey="hist" stroke="none" fill="#34d74a" fillOpacity={0.2} />
                       <Area type="monotone" dataKey="macd" stroke="#0088FF" fill="transparent" strokeWidth={1.5} dot={false} />
@@ -528,14 +364,14 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
            {/* RSI Panel */}
            {showRSI && (
              <div className="flex-1 relative min-h-[80px]">
-                <div className="absolute top-2 left-4 z-10 text-[9px] font-black text-gray-500 uppercase tracking-widest">RSI Strength (14)</div>
+                <div className="absolute top-2 left-4 z-10 text-[9px] font-black text-gray-500 uppercase tracking-widest">RSI (14)</div>
                 <ResponsiveContainer width="100%" height="100%">
                    <AreaChart data={formattedData} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
                       <YAxis orientation="right" domain={[0, 100]} tick={{ fill: '#444', fontSize: 9 }} stroke="#262626" tickLine={false} ticks={[30, 70]} />
                       <Tooltip contentStyle={{ display: 'none' }} />
                       {/* RSI Overbought/Oversold zones */}
-                      <line x1="0%" y1="30%" x2="100%" y2="30%" stroke="#d73434" strokeDasharray="3 3" opacity={0.5} />
-                      <line x1="0%" y1="70%" x2="100%" y2="70%" stroke="#34d74a" strokeDasharray="3 3" opacity={0.5} />
+                      <ReferenceLine y={70} stroke="#d73434" strokeDasharray="3 3" opacity={0.5} />
+                      <ReferenceLine y={30} stroke="#34d74a" strokeDasharray="3 3" opacity={0.5} />
                       <Area type="monotone" dataKey="rsi" stroke="#34d74a" fill="#34d74a" fillOpacity={0.05} strokeWidth={1.5} dot={false} />
                    </AreaChart>
                 </ResponsiveContainer>
@@ -680,10 +516,14 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
   const rawTicker = ticker.includes(":") ? ticker.split(":")[1] : ticker;
   
   // SWR Fetcher
-  const fetcher = (url: string) => fetch(url).then(res => res.json());
+  const fetcher = async (url: string) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  };
 
   // Cached Data Fetching
-  const { data: liveData, error: liveError, isLoading: isLiveLoading } = useSWR(`/api/quote?q=${encodeURIComponent(rawTicker)}`, fetcher, {
+  const { data: liveData, error: liveError, isLoading: isLiveLoading, mutate: reloadQuote } = useSWR(`/api/quote?q=${encodeURIComponent(rawTicker)}`, fetcher, {
     revalidateOnFocus: true,
     dedupingInterval: 5000
   });
@@ -1029,7 +869,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
       <div className="max-w-[1400px] mx-auto pb-20">
         
         {/* Back navigation */}
-        <Link href="/" className="inline-flex items-center text-sm text-gray-400 hover:text-white mb-6 transition-colors">
+        <Link href="/dashboard" className="inline-flex items-center text-sm text-gray-400 hover:text-white mb-6 transition-colors">
           <ArrowLeft size={16} className="mr-2" /> Back to Dashboard
         </Link>
         
@@ -1040,7 +880,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                  {simSuccess ? (
                     <div className="text-center py-6">
                        <Check size={48} className="text-[#34d74a] mx-auto mb-4" />
-                       <h3 className="text-white font-bold tracking-widest text-lg">HOLDING ADDED</h3>
+                       <h3 className="text-white font-bold tracking-widest text-lg">Holding added</h3>
                     </div>
                  ) : (
                     <>
@@ -1058,7 +898,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                              <input type="number" min="0.01" step="any" value={simQty} onChange={(e) => setSimQty(e.target.value)} className="w-full bg-[#111] border border-[#333] rounded px-3 py-3 text-white focus:outline-none focus:border-[#34d74a] font-mono text-lg" />
                           </div>
                           <button onClick={handleSimulateExecution} disabled={isInjecting} className="w-full bg-[#34d74a] text-black font-bold rounded py-3 mt-4 hover:bg-[#2bc43f] transition-colors shadow-[0_0_15px_rgba(52,215,74,0.3)]">
-                             {isInjecting ? "PROCESSING..." : "ADD HOLDING"}
+                             {isInjecting ? "Saving..." : "Add holding"}
                           </button>
                        </div>
                     </>
@@ -1066,7 +906,15 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
               </div>
            </div>
         )}
-        {isLoading ? (
+        {liveError && !liveData ? (
+          <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-8 text-center">
+            <h1 className="text-xl font-semibold text-white">{ticker}</h1>
+            <p className="text-gray-300 text-sm mt-3">
+              {liveError.message === '404' || liveError.message === '400' ? 'Yahoo Finance has no company or asset with this symbol.' : 'Prices could not be loaded right now.'}
+            </p>
+            <button onClick={() => reloadQuote()} className="mt-5 text-sm text-white border border-[#333] rounded-lg px-4 py-2 hover:border-gray-500">Try again</button>
+          </div>
+        ) : isLoading ? (
          <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6 sm:p-8">
             <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-6">
                <div className="flex items-center gap-5">
@@ -1091,7 +939,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
               </div>
               <div>
                 <h1 className="text-gray-400 text-lg sm:text-xl font-medium mb-1">{assetName} ({ticker})</h1>
-                <div className="text-5xl sm:text-6xl font-bold tracking-tight mb-2">
+                <div className="text-4xl sm:text-6xl font-bold tracking-tight mb-2">
                   {nativeSymbol}{displayPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
                 </div>
                 <div className="flex flex-col gap-1">
@@ -1109,22 +957,22 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                  {(marketCap > 0) && (
                     <div>
                       <h4 className="text-gray-500 text-xs font-bold uppercase mb-1">Market Cap ({nativeCurrency})</h4>
-                      <p className="text-lg md:text-2xl font-bold text-white">{nativeSymbol}{(marketCap / 1e9).toFixed(2)}B</p>
+                      <p className="text-lg md:text-2xl font-bold text-white">{money(marketCap, nativeSymbol)}</p>
                       <p className="text-gray-500 text-[10px] mt-0.5">Based on Yahoo</p>
                     </div>
                  )}
                  {(volume > 0) && (
                     <div>
-                      <h4 className="text-gray-500 text-xs font-bold uppercase mb-1">24H Volume</h4>
+                      <h4 className="text-gray-500 text-xs font-bold uppercase mb-1">{isCrypto ? "24h volume" : "Volume"}</h4>
                       <p className="text-lg md:text-2xl font-bold text-white">{(volume / 1e6).toFixed(2)}M</p>
                     </div>
                  )}
                </div>
-               <div className="flex gap-2 w-full md:w-auto mt-4 md:mt-0">
-                 <button onClick={() => setIsPortfolioOpen(true)} className="flex-1 md:flex-none bg-[#111] hover:bg-[#1a1a1a] text-white border border-[#262626] py-3 md:py-2 px-6 rounded whitespace-nowrap font-bold uppercase tracking-widest text-xs md:text-sm transition-all shadow-[0_0_15px_rgba(255,255,255,0.05)]">
+               <div className="flex flex-wrap gap-2 w-full md:w-auto mt-4 md:mt-0">
+                 <button onClick={() => setIsPortfolioOpen(true)} className="flex-1 md:flex-none bg-[#111] hover:bg-[#1a1a1a] text-white border border-[#262626] py-3 md:py-2 px-4 sm:px-6 rounded whitespace-nowrap font-bold uppercase tracking-widest text-xs md:text-sm transition-all">
                    + Add to Portfolio
                  </button>
-                 <button onClick={() => setShowSimulateModal(true)} className="flex-1 md:flex-none bg-[#34d74a]/10 hover:bg-[#34d74a] text-[#34d74a] hover:text-black border border-[#34d74a]/50 py-3 md:py-2 px-6 rounded whitespace-nowrap font-bold uppercase tracking-widest text-xs md:text-sm transition-all shadow-[0_0_15px_rgba(52,215,74,0.1)]">
+                 <button onClick={() => setShowSimulateModal(true)} className="flex-1 md:flex-none bg-[#34d74a]/10 hover:bg-[#34d74a] text-[#34d74a] hover:text-black border border-[#34d74a]/50 py-3 md:py-2 px-4 sm:px-6 rounded whitespace-nowrap font-bold uppercase tracking-widest text-xs md:text-sm transition-all shadow-[0_0_15px_rgba(52,215,74,0.1)]">
                    + Quick add
                  </button>
                </div>
@@ -1173,7 +1021,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
             </div>
             <div className="flex flex-col">
               <span className="text-gray-500 text-xs font-bold uppercase mb-1 tracking-wider">Mkt Cap</span>
-              <span className="text-white font-mono text-lg">{marketCap > 0 ? `${(marketCap / 1e9).toFixed(2)}B` : '-'}</span>
+              <span className="text-white font-mono text-lg">{marketCap > 0 ? money(marketCap, nativeSymbol) : '-'}</span>
             </div>
             <div className="flex flex-col">
               <span className="text-gray-500 text-xs font-bold uppercase mb-1 tracking-wider">52W High</span>
@@ -1235,7 +1083,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                   {marketCap > 0 && (
                     <>
                       {' · '}<span className="text-gray-400 text-sm">Market Cap:</span>{' '}
-                      <span className="font-mono text-white">{nativeSymbol}{(marketCap / 1e9).toFixed(2)}B</span>
+                      <span className="font-mono text-white">{money(marketCap, nativeSymbol)}</span>
                     </>
                   )}
              </div>
@@ -1305,8 +1153,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
 
                 <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6">
                   <h3 className="text-gray-400 text-sm font-bold uppercase mb-4 flex items-center gap-2">
-                    <BarChart2 size={16}/> {isCrypto ? 'On-Chain Supply State' : isForex ? 'Liquidity Metrics' : 'Equity Fundamentals'}
-                    {realEps > 0 ? <span className="text-[10px] text-[#34d74a] ml-2">• Live Data</span> : <span className="text-[10px] text-yellow-500 ml-2">• EPS not reported</span>}
+                    <BarChart2 size={16}/> {isCrypto ? 'Supply' : isForex ? 'Liquidity Metrics' : 'Equity Fundamentals'}
+                    {!isCrypto && !isForex && realEps === 0 && <span className="text-[10px] text-yellow-500 ml-2">EPS not reported</span>}
                   </h3>
                   
                   {isCrypto ? (
@@ -1316,8 +1164,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                         <p className="text-lg font-bold text-[#34d74a]">{circSupply > 0 ? `${(circSupply / 1e6).toFixed(2)}M` : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
-                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Total/Max Supply</p>
-                        <p className="text-lg font-bold text-white">{maxSupply > 0 ? `${(maxSupply / 1e6).toFixed(2)}M` : 'Unlimited'}</p>
+                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Maximum supply</p>
+                        <p className="text-lg font-bold text-white">{maxSupply > 0 ? `${(maxSupply / 1e6).toFixed(2)}M` : 'Not reported'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">24H volume / market cap</p>
@@ -1325,7 +1173,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">24H Volume</p>
-                        <p className="text-lg font-bold text-white">{nativeSymbol}{(volume/1e9).toFixed(2)}B</p>
+                        <p className="text-lg font-bold text-white">{money(volume, nativeSymbol)}</p>
                       </div>
                     </div>
                   ) : isForex ? (
@@ -1347,15 +1195,15 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">EPS (TTM)</p>
-                        <p className="text-lg font-bold text-[#34d74a]">{realEps > 0 ? `${nativeSymbol}${realEps.toFixed(2)}` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-[#34d74a]">{realEps !== 0 ? money(realEps, nativeSymbol) : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Forward EPS</p>
-                        <p className="text-lg font-bold text-white">{forwardEps > 0 ? `${nativeSymbol}${forwardEps.toFixed(2)}` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{forwardEps !== 0 ? money(forwardEps, nativeSymbol) : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">P/E (TTM)</p>
-                        <p className="text-lg font-bold text-white">{realPE > 0 ? `${realPE.toFixed(2)}x` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{realPE > 0 ? `${realPE.toFixed(2)}x` : realEps < 0 ? 'Loss' : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Forward P/E</p>
@@ -1371,7 +1219,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Beta (β)</p>
-                        <p className="text-lg font-bold text-white">{beta > 0 ? beta.toFixed(2) : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{beta !== 0 ? beta.toFixed(2) : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">D/E Ratio</p>
@@ -1380,23 +1228,23 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                     </div>
                   )}
 
-                  {!isCrypto && !isForex && (operatingMargins > 0 || returnOnEquity > 0) && (
+                  {!isCrypto && !isForex && (operatingMargins !== 0 || returnOnEquity !== 0) && (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Gross Margin</p>
-                        <p className="text-lg font-bold text-white">{grossMargins > 0 ? `${(grossMargins * 100).toFixed(1)}%` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{grossMargins !== 0 ? `${(grossMargins * 100).toFixed(1)}%` : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Operating Margin</p>
-                        <p className="text-lg font-bold text-white">{operatingMargins > 0 ? `${(operatingMargins * 100).toFixed(1)}%` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{operatingMargins !== 0 ? `${(operatingMargins * 100).toFixed(1)}%` : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Net Margin</p>
-                        <p className="text-lg font-bold text-white">{profitMargins > 0 ? `${(profitMargins * 100).toFixed(1)}%` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{profitMargins !== 0 ? `${(profitMargins * 100).toFixed(1)}%` : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">ROE</p>
-                        <p className="text-lg font-bold text-white">{returnOnEquity > 0 ? `${(returnOnEquity * 100).toFixed(1)}%` : 'N/A'}</p>
+                        <p className="text-lg font-bold text-white">{returnOnEquity !== 0 ? `${(returnOnEquity * 100).toFixed(1)}%` : 'N/A'}</p>
                       </div>
                     </div>
                   )}
@@ -1408,7 +1256,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                 <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl overflow-hidden h-[500px]">
                   <div className="px-4 py-3 bg-[#111] border-b border-[#262626] flex items-center gap-2">
                     <div className="w-2 h-2 rounded-full bg-[#34d74a] animate-pulse"></div>
-                    <h3 className="text-white text-xs font-bold uppercase tracking-widest">Live Global Market News</h3>
+                    <h3 className="text-white text-xs font-bold uppercase tracking-widest">News about this company</h3>
                   </div>
                   <div className="h-[calc(100%-44px)] p-4 overflow-y-auto custom-scrollbar">
                     {newsArticles.length > 0 ? newsArticles.slice(0, 6).map((article: any, i: number) => (
@@ -1585,8 +1433,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                    {isDownloading ? <div className="w-3 h-3 border-2 border-white/20 border-t-[#34d74a] rounded-full animate-spin"></div> : <Camera size={14} />} {isDownloading ? 'Generating...' : 'Download Image'}
                  </button>
                </div>
-               <h2 className="text-2xl font-semibold mb-2">Backtester</h2>
-               <p className="text-gray-400 text-sm mb-8 pr-32">Compares a simple trading rule with buying and holding. Fees, transaction taxes and slippage are included, and dividends count as reinvested on both sides. Capital gains tax is not. A rule that worked in the past may not work again.</p>
+               <h2 className="text-2xl font-semibold mb-4 sm:mb-2">Backtester</h2>
+               <p className="text-gray-400 text-sm mb-8 sm:pr-32">Compares a simple trading rule with buying and holding. Fees, transaction taxes and slippage are included, and dividends count as reinvested on both sides. Capital gains tax is not. A rule that worked in the past may not work again.</p>
                
                <div className="w-full max-w-full min-w-0 overflow-x-hidden flex flex-col gap-6">
                  <div className="w-full flex flex-col md:flex-row gap-6 min-w-0 shrink-0">
@@ -1633,7 +1481,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                    </div>
                  )}
 
-                 <div className="w-full grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-6 relative min-h-[300px] min-w-0">
+                 <div className="w-full grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-6 relative min-h-[300px] min-w-0">
                     {isBacktesting ? (
                       <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0a0a0a]/80 backdrop-blur-sm rounded-xl">
                         <div className="flex flex-col items-center gap-4">
@@ -1902,7 +1750,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
               ) : (
                 <div className="text-center py-12">
                   <p className="text-gray-500 text-sm">No recent news for {ticker}.</p>
-                  <p className="text-gray-600 text-xs mt-1">Check the Macro News page for broad market coverage.</p>
+                  <p className="text-gray-600 text-xs mt-1">The News page has wider market coverage.</p>
                 </div>
               )}
            </div>

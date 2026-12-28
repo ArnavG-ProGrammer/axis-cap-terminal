@@ -36,6 +36,7 @@ export default function Home() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});
   const [liveChanges, setLiveChanges] = useState<Record<string, number>>({});
+  const [unpriced, setUnpriced] = useState<string[]>([]);
 
   useEffect(() => {
     const handleCurrencySwapped = () => { window.location.reload(); };
@@ -77,6 +78,7 @@ export default function Home() {
               }));
               
               setLivePrices(priceMap);
+              setUnpriced((uniqueSymbols as string[]).filter((sym) => !priceMap[sym]));
               setLiveChanges(changeMap);
            }
          }
@@ -149,6 +151,7 @@ export default function Home() {
           <TickerTape colorTheme="dark" displayMode="compact" />
         </div>
 
+        {unpriced.length > 0 && <p role="status" className="text-xs text-yellow-500">No live price for {unpriced.join(", ")}, so the price you paid is used and today&apos;s change leaves it out.</p>}
         {!ratesOk && portfolioData.length > 0 && <p role="status" className="text-xs text-yellow-500">Live exchange rates could not be loaded, so converted totals use rough rates.</p>}
 
         {/* MARKET OVERVIEW */}
@@ -156,14 +159,14 @@ export default function Home() {
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-semibold tracking-tight">Market Overview</h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
             {INDICES.map(({ symbol, title }) => {
               const q = indices?.[symbol];
               const isUp = (q?.change ?? 0) >= 0;
               return (
-                <div key={symbol} className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5">
+                <div key={symbol} className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-4 md:p-5">
                   <p className="text-gray-400 text-sm font-medium">{title}</p>
-                  <p className="mt-2 text-2xl font-semibold text-white">
+                  <p className="mt-2 text-xl md:text-2xl font-semibold text-white tabular-nums">
                     {q ? q.price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : indices ? 'Unavailable' : '...'}
                   </p>
                   {q && (
@@ -218,13 +221,13 @@ export default function Home() {
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="font-medium text-white">{getNativeCurrencySymbol(stock.symbol)}{currentPrice.toLocaleString('en-US', {minimumFractionDigits: 2})}</div>
+                          <div className="font-medium text-white">{getNativeCurrencySymbol(stock.symbol)}{currentPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
                           <div className={`text-xs flex items-center justify-end ${isUp ? 'text-[#34d74a]' : 'text-[#d73434]'}`}>
                             {isUp ? '+' : ''}{changePct.toFixed(2)}%
                           </div>
                         </div>
                         <div className="text-right hidden sm:block">
-                          <div className="font-medium text-white">{getNativeCurrencySymbol(stock.symbol)}{(stock.qty * currentPrice).toLocaleString('en-US', {minimumFractionDigits: 2})}</div>
+                          <div className="font-medium text-white">{getNativeCurrencySymbol(stock.symbol)}{(stock.qty * currentPrice).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
                           <div className="text-xs text-gray-400">Total Value</div>
                         </div>
                       </div>

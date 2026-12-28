@@ -37,16 +37,13 @@ export default function BespokeIndianHeatmap({ exchange }: { exchange: 'NSE' | '
 
   // Responsive container sizing
   useEffect(() => {
-    const measure = () => {
-      if (containerRef.current) {
-        const r = containerRef.current.getBoundingClientRect();
-        setContainerSize({ w: Math.max(r.width, 300), h: Math.max(r.height, 300) });
-      }
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
+    // The map is not on the page while prices load, so measure again once it is.
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setContainerSize({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loading, failed]);
 
   useEffect(() => {
     let isMounted = true;

@@ -121,12 +121,12 @@ export default function ExplorerPage() {
             
             <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4 border-b border-[#262626] pb-6">
                <div>
-                  <h1 className="text-3xl font-black text-white flex items-center gap-3 uppercase tracking-wider mb-2">
+                  <h1 className="text-2xl md:text-3xl font-black text-white flex items-center gap-3 tracking-tight mb-2">
                   <Compass className="text-[#34d74a]" size={32} /> Market Explorer
                   </h1>
-                  <p className="text-gray-400 mt-1">Surf high-liquidity global structures. Search any stock, or use Quick Add to build portfolios.</p>
+                  <p className="text-gray-400 mt-1">Browse well-known shares, coins and commodities, or search for any company.</p>
                </div>
-               <div className="flex gap-4 w-full md:w-auto">
+               <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
                  <button 
                    onClick={() => setIsQuickAddMode(!isQuickAddMode)}
                    className={`px-4 py-2 flex shrink-0 items-center gap-2 rounded-xl font-bold tracking-widest transition-all uppercase text-sm ${isQuickAddMode ? 'bg-[#34d74a] text-black shadow-[0_0_15px_rgba(52,215,74,0.3)]' : 'bg-[#111] text-gray-400 border border-[#262626] hover:text-white'}`}
@@ -137,7 +137,7 @@ export default function ExplorerPage() {
                     <Search className="absolute left-3 top-[10px] text-gray-500" size={18} />
                     <input 
                        type="text" 
-                       placeholder="Search symbol..." 
+                       placeholder="Search" 
                        value={searchQuery}
                        onChange={(e) => setSearchQuery(e.target.value)}
                        className="w-full bg-[#111] border border-[#262626] rounded-xl px-3 py-2 pl-10 text-white focus:outline-none focus:border-[#34d74a] text-sm"

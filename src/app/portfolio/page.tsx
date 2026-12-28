@@ -239,6 +239,7 @@ export default function PortfolioPage() {
             try {
                const quoteRes = await fetch(`/api/batch-quotes?symbols=${encodeURIComponent(symbols)}`);
                const quoteData = await quoteRes.json();
+               if (!quoteRes.ok) throw new Error('Quotes failed');
                if (quoteData.quotes) {
                   const quoteMap = new Map();
                   quoteData.quotes.forEach((q: any) => quoteMap.set(q.symbol, q));
@@ -251,6 +252,7 @@ export default function PortfolioPage() {
                      } else {
                         asset.livePrice = asset.price;
                         asset.liveChange = 0;
+                        asset.priceMissing = true;
                      }
                   });
                }
@@ -258,6 +260,7 @@ export default function PortfolioPage() {
                normalizedData.forEach(asset => {
                   asset.livePrice = asset.price;
                   asset.liveChange = 0;
+                  asset.priceMissing = true;
                });
             }
          }
@@ -627,7 +630,7 @@ export default function PortfolioPage() {
         </div>
       )}
 
-      <div ref={portfolioRef} className="max-w-7xl mx-auto pb-20 space-y-6 bg-[#000] p-4 rounded-xl">
+      <div ref={portfolioRef} className="max-w-7xl mx-auto pb-20 space-y-6 bg-[#000] md:p-4 rounded-xl">
         
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 mb-8">
@@ -637,10 +640,10 @@ export default function PortfolioPage() {
             </h1>
             <p className="text-gray-400 mt-1">A record of holdings you enter yourself. Nothing here places a trade.</p>
           </div>
-          <div className="text-right flex flex-col items-end">
-             <div className="text-sm text-gray-400 font-medium pb-1">Total {activeTab} Exposure</div>
+          <div className="lg:text-right flex flex-col lg:items-end">
+             <div className="text-sm text-gray-400 font-medium pb-1">Value of your {activeTab.toLowerCase()}</div>
              <div className="text-3xl font-black text-white mb-2">{currencySymbol}{calculateTotal(filteredAssets).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
-             <div className="flex flex-wrap items-center justify-end gap-3">
+             <div className="flex flex-wrap items-center lg:justify-end gap-2 md:gap-3">
                  <Link href="/transactions" className="flex items-center gap-2 bg-[#111] hover:bg-[#1a1a1a] text-gray-400 hover:text-white border border-[#262626] hover:border-gray-500 transition-colors px-3 py-1.5 rounded text-sm font-medium">
                    <History size={16} /> Transactions
                  </Link>
@@ -672,6 +675,9 @@ export default function PortfolioPage() {
           </div>
         </div>
 
+        {portfolioList.some((a) => a.priceMissing) && (
+          <p role="status" className="text-xs text-yellow-500">No live price for {portfolioList.filter((a) => a.priceMissing).map((a) => a.symbol).join(", ")}, so the price you paid is shown instead.</p>
+        )}
         {!ratesOk && <p role="status" className="text-xs text-yellow-500">Live exchange rates could not be loaded, so converted totals use rough rates.</p>}
 
         {/* Tab Navigation */}
@@ -690,7 +696,7 @@ export default function PortfolioPage() {
         {/* Action Bar (Search & FX) */}
         <div className="flex justify-between items-center mb-4">
           <div className="flex bg-[#111] border border-[#262626] rounded-lg p-1 shrink-0 h-[38px]">
-             <button onClick={() => setNativeMode(true)} className={`px-4 text-xs font-bold rounded transition-colors ${nativeMode ? 'bg-[#1a1a1a] text-white shadow' : 'text-gray-500 hover:text-gray-300'}`}>Native FX</button>
+             <button onClick={() => setNativeMode(true)} className={`px-4 text-xs font-bold rounded transition-colors ${nativeMode ? 'bg-[#1a1a1a] text-white shadow' : 'text-gray-500 hover:text-gray-300'}`}>Own currency</button>
              <button onClick={() => setNativeMode(false)} className={`px-4 text-xs font-bold rounded transition-colors ${!nativeMode ? 'bg-[#1a1a1a] text-[#34d74a] shadow' : 'text-gray-500 hover:text-gray-300'}`}>Convert ({currencySymbol})</button>
           </div>
         </div>

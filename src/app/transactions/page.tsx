@@ -59,7 +59,7 @@ export default function TransactionsPage() {
       <div className="max-w-7xl mx-auto pb-20 space-y-6">
         
         {/* Header */}
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
               <History className="text-[#34d74a]" size={24} /> Transactions

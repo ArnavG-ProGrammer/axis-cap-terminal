@@ -63,10 +63,10 @@ export default function HeatmapPage() {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto pb-20 px-4 md:px-0">
+    <div className="max-w-7xl mx-auto pb-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 border-b border-[#262626] pb-8 gap-6">
         <div>
-          <h1 className="text-4xl font-black tracking-tighter text-white flex items-center gap-4">
+          <h1 className="text-2xl md:text-4xl font-black tracking-tight text-white flex items-center gap-4">
             <LayoutGrid className="text-[#34d74a]" size={36} /> MARKET HEATMAP
           </h1>
           <p className="text-gray-500 mt-2 font-medium tracking-wide uppercase text-xs">Tile size shows market value. Colour shows today&apos;s move.</p>
@@ -88,7 +88,7 @@ export default function HeatmapPage() {
         </div>
       </div>
 
-      <div className="bg-[#0a0a0a] border border-[#262626] rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] h-[750px] relative">
+      <div className="bg-[#0a0a0a] border border-[#262626] rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] h-[70vh] min-h-[480px] md:h-[750px] relative">
         {activeMarket === 'crypto' ? (
           <CryptoCoinsHeatmap key="crypto" colorTheme="dark" height="100%" width="100%" />
         ) : activeMarket === 'us' ? (

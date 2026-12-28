@@ -20,10 +20,10 @@ Each result carries its inputs, a year-by-year schedule, a sensitivity grid and 
 ### Known limits
 
 - Company data comes from Yahoo Finance and is not checked against filings.
-- Interest rates and risk premiums in `rates.ts` are fixed assumptions from mid-2026. Update them each quarter, along with `RATES_AS_OF`.
-- India's 7% risk-free rate is the government bond yield, which already contains some country risk. The model adds a 3% country premium on top, so Indian estimates lean low.
+- Interest rates and risk premiums in `rates.ts` are fixed assumptions with their sources beside them. Update them each quarter, along with `RATES_AS_OF`.
+- Reported betas are moved a third of the way towards 1 (Blume's adjustment). A reported beta that is far off still affects the result, and the page says so.
 - Interest is estimated as debt times an assumed borrowing cost. It is not read from the accounts.
-- London prices arrive in pence, and shares listed abroad often report in another currency. The engine refuses to value both.
+- Only rupee and dollar rates exist. Other currencies use dollar rates with a warning, and a company whose shares and accounts are in different currencies gets no estimate.
 
 ## Run it
 
@@ -32,7 +32,7 @@ Needs Node 22 or later.
 ```bash
 npm install
 npm run dev        # http://localhost:3000
-npm test           # valuation, backtest and portfolio tests
+npm test           # valuation, backtest, chart, portfolio and API tests
 npm run typecheck
 npm run build
 ```

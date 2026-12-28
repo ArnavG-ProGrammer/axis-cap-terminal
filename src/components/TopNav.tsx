@@ -66,7 +66,7 @@ export default function TopNav({ onMenuToggle, isSidebarOpen }: { onMenuToggle?:
   const currencies = ["USD", "EUR", "INR", "GBP", "JPY", "CAD"];
 
   return (
-    <header className={`sticky top-0 w-full min-h-16 pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] bg-[#0a0a0a]/90 backdrop-blur-md border-b border-[#262626] flex items-center justify-between px-4 sm:px-6 z-40 transition-all duration-300`}>
+    <header className={`sticky top-0 w-full min-h-16 pt-[env(safe-area-inset-top)] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-[#0a0a0a]/90 backdrop-blur-md border-b border-[#262626] flex items-center justify-between z-40 transition-all duration-300`}>
       
       {/* 12+ GLOBAL CLOCKS MARQUEE */}
       <div className="flex-1 flex items-center gap-4 sm:gap-6 text-sm font-medium overflow-x-auto no-scrollbar whitespace-nowrap pr-8 mask-image-linear-right">
@@ -74,6 +74,7 @@ export default function TopNav({ onMenuToggle, isSidebarOpen }: { onMenuToggle?:
         {/* Mobile Hamburger Anchor */}
         <button 
           onClick={onMenuToggle}
+          aria-label="Open or close the menu"
           className="text-gray-400 hover:text-white mr-2"
         >
           <Menu size={24} />

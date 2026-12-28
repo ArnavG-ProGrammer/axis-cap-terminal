@@ -90,26 +90,26 @@ export default function ConverterPage() {
   };
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-8 animate-fade-in pb-20">
+    <div className="md:p-8 max-w-6xl mx-auto space-y-8 animate-fade-in pb-20">
       
       <div className="flex justify-between items-end mb-10 border-b border-[#262626] pb-6">
          <div>
-           <h1 className="text-4xl font-bold mb-2 flex items-center gap-3">
+           <h1 className="text-2xl md:text-4xl font-bold mb-2 flex items-center gap-3">
              <Repeat className="w-8 h-8 text-[#34d74a]" /> Currency converter
            </h1>
            <p className="text-gray-400">Uses the latest Yahoo Finance rates.</p>
          </div>
       </div>
 
-      <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-8 max-w-4xl relative overflow-hidden shadow-2xl">
+      <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-4 sm:p-8 max-w-4xl relative overflow-hidden shadow-2xl">
          <div className="absolute top-0 right-0 p-4">
             {isLoading && <span className="flex items-center gap-2 text-xs text-gray-400"><Loader2 size={12} className="animate-spin"/> Loading rates...</span>}
          </div>
 
-         <div className="flex flex-col md:flex-row items-center gap-6 mt-8">
+         <div className="flex flex-col md:flex-row items-center gap-4 md:gap-6 mt-6 md:mt-8">
             
             {/* FROM BLOCK */}
-            <div className="flex-1 w-full bg-[#111] p-6 rounded-xl border border-[#262626] shadow-inner">
+            <div className="flex-1 w-full min-w-0 bg-[#111] p-4 sm:p-6 rounded-xl border border-[#262626] shadow-inner">
                <label className="text-xs font-bold uppercase text-gray-500 block mb-3">From</label>
                <div className="flex flex-wrap gap-2 bg-[#111] p-3 rounded-lg border border-[#262626]">
               {ASSET_LIST.map(asset => (
@@ -153,7 +153,7 @@ export default function ConverterPage() {
             </div>
 
             {/* TO BLOCK */}
-            <div className="flex-1 w-full bg-[#1A1A1A] p-6 rounded-xl border border-[#34d74a]/30 relative overflow-hidden shadow-[0_0_30px_rgba(52,215,74,0.05)]">
+            <div className="flex-1 w-full min-w-0 bg-[#1A1A1A] p-4 sm:p-6 rounded-xl border border-[#34d74a]/30 relative overflow-hidden shadow-[0_0_30px_rgba(52,215,74,0.05)]">
                <div className="absolute top-0 left-0 w-1.5 h-full bg-[#34d74a]"></div>
                <label className="text-xs font-bold uppercase text-[#34d74a] block mb-3 pl-2">To</label>
                <div className="flex items-center gap-4 border-b border-[#262626] pb-2 pl-2">
@@ -169,8 +169,8 @@ export default function ConverterPage() {
                        <Loader2 className="animate-spin text-[#34d74a]" />
                     </div>
                  ) : (
-                    <div className="w-full text-right overflow-x-auto no-scrollbar whitespace-nowrap px-2">
-                       <span className="text-2xl lg:text-3xl font-black text-white leading-tight">
+                    <div className="min-w-0 flex-1 text-right break-all">
+                       <span className="text-xl sm:text-2xl lg:text-3xl font-black text-white leading-tight">
                          {currentResult === null ? 'No rate' : currentResult.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: (toAsset === 'BTC' || toAsset === 'ETH' || toAsset === 'XAU' || toAsset === 'XAG') ? 6 : 2 })}
                        </span>
                     </div>

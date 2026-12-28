@@ -67,7 +67,7 @@ export default function LoginPage() {
             data: { tcs_accepted: true, tcs_accepted_at: new Date().toISOString() } 
         });
         localStorage.setItem('axis_tcs_accepted', 'true');
-        router.push('/');
+        router.push('/dashboard');
       }
     } catch (err: any) {
       if (err.status === 429) {
@@ -110,7 +110,7 @@ export default function LoginPage() {
      try {
        const { error } = await supabase.auth.signInWithOAuth({
          provider,
-         options: { redirectTo: window.location.origin }
+         options: { redirectTo: `${window.location.origin}/dashboard` }
        });
        if (error) throw error;
      } catch (err: any) {
