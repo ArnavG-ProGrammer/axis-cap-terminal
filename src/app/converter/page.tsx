@@ -102,9 +102,9 @@ export default function ConverterPage() {
       <div className="flex justify-between items-end mb-10 border-b border-[#262626] pb-6">
          <div>
            <h1 className="text-4xl font-bold mb-2 flex items-center gap-3">
-             <Repeat className="w-8 h-8 text-[#34d74a]" /> Institutional FX Engine
+             <Repeat className="w-8 h-8 text-[#34d74a]" /> Currency converter
            </h1>
-           <p className="text-gray-400">Executing ultra-low latency real-time cross-matrix pricing from global liquidity hubs.</p>
+           <p className="text-gray-400">Uses the latest Yahoo Finance rates.</p>
          </div>
       </div>
 
@@ -135,7 +135,7 @@ export default function ConverterPage() {
             
             {(fromAsset === 'XAU' || fromAsset === 'XAG' || toAsset === 'XAU' || toAsset === 'XAG') && (
                <div className="mt-4 flex items-center gap-4 animate-in fade-in slide-in-from-top-2">
-                 <label className="text-xs text-gray-500 font-bold uppercase tracking-widest">Base Weight Matrix:</label>
+                 <label className="text-xs text-gray-500 font-bold uppercase tracking-widest">Weight:</label>
                  <select value={weightUnit} onChange={(e) => setWeightUnit(e.target.value as any)} className="bg-[#111] border border-[#333] text-white rounded px-3 py-1 font-mono text-sm focus:outline-none">
                     <option value="oz">Troy Ounces (oz)</option>
                     <option value="kg">Kilograms (kg)</option>
@@ -194,7 +194,7 @@ export default function ConverterPage() {
          <div className="mt-8 pt-6 border-t border-[#262626] flex flex-col md:flex-row justify-between items-center text-sm text-gray-500 gap-4">
             <span className="flex items-center gap-2 font-mono bg-[#111] px-4 py-2 rounded-lg border border-[#262626]">
                <Activity size={14} className="text-[#34d74a]" /> 
-               Exchange Matrix Rate: 1 {fromAsset} <ArrowRightLeft size={12} className="mx-1" /> {(liveRates[toAsset] / liveRates[fromAsset]).toLocaleString('en-US', {maximumFractionDigits: 6})} {toAsset}
+               Rate: 1 {fromAsset} <ArrowRightLeft size={12} className="mx-1" /> {(liveRates[toAsset] / liveRates[fromAsset]).toLocaleString('en-US', {maximumFractionDigits: 6})} {toAsset}
             </span>
             <span className="text-xs font-bold uppercase tracking-widest text-gray-600">Strict Live API Node Enabled</span>
          </div>

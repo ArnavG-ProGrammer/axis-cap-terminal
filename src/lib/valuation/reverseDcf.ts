@@ -1,70 +1,41 @@
-// /src/lib/valuation/reverseDcf.ts
+import type { ValuationInputs, ValuationResult } from "./types";
 
-import { ValuationInputs, ValuationResult } from "./types";
+const LO = -0.3;
+const HI = 0.6;
+const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
-export type ComputeFn = (inputs: ValuationInputs) => ValuationResult;
-
+/**
+ * Runs the model backwards: which growth rate (or, for lenders, which return on equity)
+ * makes the estimate equal today's price? It describes the price and does not judge it.
+ */
 export function runReverseDcf(
-  compute: ComputeFn,
+  compute: (inputs: ValuationInputs) => ValuationResult,
   inputs: ValuationInputs,
-  targetPrice: number
-) {
-  if (targetPrice <= 0 || inputs.sharesOutstanding <= 0) {
-    return {
-      impliedG1: 0,
-      vsHistoricalGrowth: 0,
-      vsAnalystGrowth: null,
-      vsSectorMedian: null,
-      verdict: "Cannot compute Reverse DCF: Invalid price or shares."
-    };
+  base: ValuationResult
+): ValuationResult["reverseDCF"] {
+  const isRim = base.method === "RIM";
+  const metric = isRim ? "roe" : "growth";
+  const name = isRim ? "return on equity" : base.method === "DDM_SUSTAINABLE" ? "dividend growth" : "yearly growth for five years";
+  const reported = isRim ? inputs.returnOnEquity || null : inputs.revenueGrowth || null;
+
+  const priceAt = (x: number) =>
+    compute({
+      ...inputs,
+      userWacc: (isRim || base.method === "DDM_SUSTAINABLE" ? base.inputs.ke : base.inputs.wacc) * 100,
+      ...(isRim ? { userRoe: x * 100, userGrowthRate: base.inputs.g1 * 100 } : { userGrowthRate: x * 100, userTgr: base.inputs.gTerm * 100 }),
+    }).perShare;
+
+  let lo = LO;
+  let hi = HI;
+  if (priceAt(lo) > inputs.price || priceAt(hi) < inputs.price) {
+    return { metric, implied: null, reported, note: `No ${name} between ${pct(LO)} and ${pct(HI)} gives today's price in this model.` };
   }
-
-  // Bisection to find implied g1
-  let lo = -0.20; // -20%
-  let hi = 0.60;  // +60%
-  let mid = 0;
-
-  for (let i = 0; i < 40; i++) {
-    mid = (lo + hi) / 2;
-    
-    // Create a clone of inputs with the overridden growth rate
-    const testInputs = { ...inputs, userGrowthRate: mid * 100 };
-    
-    // We suppress the recursive reverse DCF call inside compute by passing a flag if necessary,
-    // but in core.ts we'll just guard against infinite loops by ensuring computeValuation doesn't
-    // call reverseDcf if a flag is set, or we extract the pure math.
-    // For now, assume compute() is safe.
-    try {
-      const v = compute(testInputs);
-      if (v.perShare < targetPrice) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    } catch (e) {
-      // If the model blows up, break
-      break;
-    }
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (priceAt(mid) < inputs.price) lo = mid;
+    else hi = mid;
   }
-
-  const impliedG1 = mid;
-  const hist = (inputs.revenueGrowth || 0); // proxy
-  const vsHist = impliedG1 - hist;
-
-  let verdict = "";
-  if (vsHist > 0.15) {
-    verdict = `Market implies ${(impliedG1*100).toFixed(1)}% growth, significantly higher than historical ${(hist*100).toFixed(1)}%. Stock appears very rich.`;
-  } else if (vsHist < -0.05) {
-    verdict = `Market implies ${(impliedG1*100).toFixed(1)}% growth, lower than historical ${(hist*100).toFixed(1)}%. Stock appears discounted.`;
-  } else {
-    verdict = `Market implied growth of ${(impliedG1*100).toFixed(1)}% is roughly in-line with historicals. Fairly valued.`;
-  }
-
-  return {
-    impliedG1,
-    vsHistoricalGrowth: vsHist,
-    vsAnalystGrowth: null,
-    vsSectorMedian: null,
-    verdict
-  };
+  const implied = (lo + hi) / 2;
+  const compare = reported === null ? "" : isRim ? ` The latest reported figure is ${pct(reported)}.` : ` Revenue grew ${pct(reported)} in the latest quarter.`;
+  return { metric, implied, reported, note: `Today's price matches this model at ${pct(implied)} ${name}.${compare}` };
 }

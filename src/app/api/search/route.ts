@@ -61,7 +61,7 @@ export async function GET(req: Request) {
 
     // Deduplicate by symbol
     const seenSymbols = new Set();
-    let quotes: any[] = [];
+    const quotes: any[] = [];
 
     for (const item of rawQuotes) {
       if (!item.symbol) continue;

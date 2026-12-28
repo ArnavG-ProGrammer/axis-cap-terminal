@@ -67,13 +67,16 @@ export const CurrencyProvider = ({ children }: { children: React.ReactNode }) =>
         { key: 'SGD', sym: 'USDSGD=X' },
       ];
       const newRates = { ...fxRates };
-      await Promise.all(symbols.map(async ({ key, sym }) => {
-         try {
-           const res = await fetch(`/api/quote?q=${sym}`);
-           const data = await res.json();
-           if (data.price) newRates[key] = { ...newRates[key], rate: data.price };
-         } catch(e) {}
-      }));
+      try {
+        const res = await fetch(`/api/batch-quotes?symbols=${encodeURIComponent(symbols.map((s) => s.sym).join(','))}`);
+        const data = await res.json();
+        for (const q of data.quotes ?? []) {
+          const match = symbols.find((s) => s.sym === q.symbol);
+          if (match && q.price > 0) newRates[match.key] = { ...newRates[match.key], rate: q.price };
+        }
+      } catch {
+        // Keep the built-in rates when the live ones cannot be fetched.
+      }
       setLiveRates(newRates);
     };
     

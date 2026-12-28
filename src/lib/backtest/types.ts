@@ -68,7 +68,6 @@ export interface BacktestResult {
   };
 
   robustness: {
-    inSampleCagr: number; outOfSampleCagr: number; degradationPct: number;
     monteCarlo: { cagrP5: number; cagrP50: number; cagrP95: number; maxDdP95: number };
   };
 

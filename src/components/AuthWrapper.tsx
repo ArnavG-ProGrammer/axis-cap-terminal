@@ -6,8 +6,10 @@ import { useAuth } from '@/lib/AuthContext';
 
 import Sidebar from "@/components/Sidebar";
 import TopNav from "@/components/TopNav";
-import AIChatWidget from "@/components/AIChatWidget";
 import TermsModal from "@/components/TermsModal";
+
+// Pages anyone can open without an account.
+const PUBLIC_ROUTES = ['/', '/login', '/privacy', '/terms', '/about', '/demo'];
 
 export default function AuthWrapper({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -18,7 +20,6 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     // Strict Global Auth Enforcement
-    const PUBLIC_ROUTES = ['/', '/login', '/privacy', '/terms', '/about'];
     if (isAuthenticated === false && !PUBLIC_ROUTES.includes(pathname)) {
        router.push('/login');
     } else if (isAuthenticated === true && pathname === '/login') {
@@ -37,7 +38,6 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
   }, [isAuthenticated, pathname, router, user]);
 
   // Don't render protected branches until auth state resolves to prevent flashes
-  const PUBLIC_ROUTES = ['/', '/login', '/privacy', '/terms', '/about'];
   if (isAuthenticated === null && !PUBLIC_ROUTES.includes(pathname)) {
     return <div className="h-screen w-screen bg-[#000000]" />; 
   }
@@ -52,7 +52,7 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
      return <>{children}</>;
   }
 
-  // Institutional Authenticated View
+  // Signed-in view
   return (
       <div className={`grid min-h-screen bg-[#000000] selection:bg-[#34d74a]/30 transition-all duration-300 grid-cols-1 lg:grid-cols-[auto_1fr]`}>
       {showTcs && <TermsModal onAccept={() => setShowTcs(false)} />}
@@ -60,12 +60,11 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
       <div className="flex flex-col min-w-0 relative bg-[#000000] w-full max-w-[100vw]">
         <TopNav onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} isSidebarOpen={isSidebarOpen} />
         <main className="flex-1 overflow-x-hidden overflow-y-auto mt-16 p-4 sm:p-6 lg:p-10 relative" style={{ WebkitOverflowScrolling: 'touch' }}>
-          <div className="max-w-[1600px] mx-auto relative z-10 w-full">
+          <div className="max-w-[1600px] mx-auto w-full">
             {children}
           </div>
         </main>
       </div>
-      <AIChatWidget />
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { fetchBacktestData } from "./data";
 import { generateBenchmark } from "./benchmark";
 import { executeTrades } from "./execution";
 import { calculateMetrics } from "./metrics";
-import { runMonteCarlo, runWalkForward } from "./walkForward";
+import { runMonteCarlo } from "./monteCarlo";
 import { validateBacktest } from "./validate";
 import { macdCrossover } from "./strategies/macd";
 import { momentumBreakout } from "./strategies/breakout";
@@ -63,7 +63,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
       }
     },
     robustness: {
-      inSampleCagr: 0, outOfSampleCagr: 0, degradationPct: 0,
       monteCarlo: { cagrP5: 0, cagrP50: 0, cagrP95: 0, maxDdP95: 0 }
     },
     verdict: { winner: "BUY_AND_HOLD", reason: "" },
@@ -133,10 +132,8 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 
   // 7. Robustness
   const mc = runMonteCarlo(trades, params.initialCapital);
-  const wf = runWalkForward();
   
   baseResult.robustness = {
-    ...wf,
     monteCarlo: mc
   };
 

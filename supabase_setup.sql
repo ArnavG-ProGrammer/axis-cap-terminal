@@ -16,7 +16,7 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 -- 3. Create RLS Access Policies for Profiles
 CREATE POLICY "Users can view own profile" ON public.profiles FOR SELECT USING ( auth.uid() = id );
-CREATE POLICY "Admins can view all profiles" ON public.profiles FOR ALL USING ( (SELECT auth.jwt() ->> 'email') = 'arnavsgoyal@gmail.com' );
+CREATE POLICY "Admins can view all profiles" ON public.profiles FOR SELECT USING ( (SELECT auth.jwt() ->> 'email') = 'arnavsgoyal@gmail.com' );
 
 -- 4. Admin Access to Portfolios & Transactions
 -- (Since your previous setup only allowed users to view their own portfolios, we must grant the Admin access to see everyone's assets)
@@ -36,11 +36,11 @@ BEGIN
     new.id, 
     new.email, 
     new.raw_user_meta_data->>'full_name',
-    COALESCE(new.raw_user_meta_data->>'role', 'user')
+    'user' -- never copied from sign-up data, which the user controls
   );
   RETURN new;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 -- Bind the automation trigger to the auth.users table
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;

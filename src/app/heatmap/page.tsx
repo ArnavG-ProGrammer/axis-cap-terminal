@@ -69,7 +69,7 @@ export default function HeatmapPage() {
           <h1 className="text-4xl font-black tracking-tighter text-white flex items-center gap-4">
             <LayoutGrid className="text-[#34d74a]" size={36} /> MARKET HEATMAP
           </h1>
-          <p className="text-gray-500 mt-2 font-medium tracking-wide uppercase text-xs">Custom Quantitative Institutional Feed • Live Proportional Analysis</p>
+          <p className="text-gray-500 mt-2 font-medium tracking-wide uppercase text-xs">Tile size shows market value. Colour shows today&apos;s move.</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {markets.map(m => (

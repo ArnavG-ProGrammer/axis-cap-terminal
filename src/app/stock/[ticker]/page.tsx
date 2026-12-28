@@ -7,6 +7,8 @@ import Link from "next/link";
 import useSWR from 'swr';
 import { Skeleton } from "@/components/Skeleton";
 import { Tooltip as UITooltip } from "@/components/Tooltip";
+import ValuationPanel, { money } from "@/components/ValuationPanel";
+import { toValuationInputs } from "@/lib/valuation/fromQuote";
 import { SingleTicker } from "react-ts-tradingview-widgets";
 
 // Bulletproof React integration using TradingView's official Light Client (tv.js) constructor
@@ -106,41 +108,21 @@ function CompareChartRenderer({ symbol }: { symbol: string }) {
 // Used for Indian stocks because TradingView External embed
 // restricts NSE / BSE real-time symbols to pure tv platforms.
 // -----------------------------------------------------
-// CUSTOM CHART SHAPES FOR INSTITUTIONAL CANDLESTICKS
+// Candlestick shapes
 // -----------------------------------------------------
-const CandleWick = (props: any) => {
-  const { x, y, width, height, payload } = props;
-  const isGrowing = payload.close > payload.open;
-  const color = isGrowing ? '#34d74a' : '#d73434';
-  
+/** Draws wick and body together. The bar itself spans low to high. */
+const Candle = ({ x, y, width, height, payload }: any) => {
+  const { open, close, high, low } = payload;
+  const color = close >= open ? '#34d74a' : '#d73434';
+  const at = (v: number) => (high > low ? y + ((high - v) / (high - low)) * height : y);
+  const top = at(Math.max(open, close));
+  const body = Math.min(width * 0.8, 14);
+  const mid = x + width / 2;
   return (
-    <line 
-      x1={x + width / 2} 
-      y1={y} 
-      x2={x + width / 2} 
-      y2={y + height} 
-      stroke={color} 
-      strokeWidth={1} 
-    />
-  );
-};
-
-const CandleBody = (props: any) => {
-  const { x, y, width, height, payload } = props;
-  const isGrowing = payload.close > payload.open;
-  const color = isGrowing ? '#34d74a' : '#d73434';
-  
-  // Recharts Bar renders from bottom to top or top to bottom.
-  // We use Math.max(1, height) to ensure even flat candles have a 1px body.
-  return (
-    <rect 
-      x={x} 
-      y={y} 
-      width={width} 
-      height={Math.max(1, height)} 
-      fill={color} 
-      stroke={color} 
-    />
+    <g>
+      <line x1={mid} x2={mid} y1={y} y2={y + height} stroke={color} strokeWidth={1} />
+      <rect x={mid - body / 2} y={top} width={body} height={Math.max(1, at(Math.min(open, close)) - top)} fill={color} />
+    </g>
   );
 };
 
@@ -182,7 +164,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
   const [compareTickers, setCompareTickers] = useState<string[]>([]);
   const [compareInput, setCompareInput] = useState('');
   const [showCompareDropdown, setShowCompareDropdown] = useState(false);
-  const [compareData, setCompareData] = useState<Record<string, any[]>>({});
+  const [compareData, setCompareData] = useState<Record<string, { data: any[]; intraday: any[]; mediumTerm: any[] }>>({});
   const compareColors = ['#f5a623', '#4a9eff']; // amber, blue
   
   // Interactive Indicator Toggles
@@ -215,7 +197,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
       <div className="flex items-center justify-center h-full text-gray-500 font-mono text-sm bg-[#0a0a0a]">
         <div className="flex flex-col items-center gap-2">
            <div className="w-8 h-8 border-2 border-[#34d74a]/20 border-t-[#34d74a] rounded-full animate-spin" />
-           <span>Syncing Institutional Stream...</span>
+           <span>Loading chart...</span>
         </div>
       </div>
     );
@@ -296,7 +278,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
   }
 
   const isComparing = compareTickers.length > 0;
-  let baseStartPrice = slicedData[0]?.price || 1;
+  const baseStartPrice = slicedData[0]?.price || 1;
 
   // Process comparison arrays based on active time range
   const activeCompareData: Record<string, any[]> = {};
@@ -320,7 +302,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
      }
   });
 
-  let formattedData = slicedData.map((d, i) => {
+  const formattedData = slicedData.map((d, i) => {
     // We need the original index to access the ema/vwap arrays correctly since they were mapped from activeData
     // Let's find the offset
     const originalIndex = activeData.length - slicedData.length + i;
@@ -340,7 +322,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
     const price = Number((d.close || d.price).toFixed(2));
     const percentChange = ((price - baseStartPrice) / baseStartPrice) * 100;
 
-    let res: any = {
+    const res: any = {
       rawDate: dateObj,
       rawVolume: d.volume || 1,
       open: Number((d.open || d.price).toFixed(2)),
@@ -500,7 +482,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
       {/* Main Price Chart */}
       <div className="flex-[3] min-h-0 relative">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={formattedData} margin={{ top: 20, right: 10, left: -10, bottom: 0 }}>
+          <ComposedChart data={formattedData} barGap="-100%" margin={{ top: 20, right: 10, left: -10, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={true} horizontal={true} />
             <XAxis dataKey="date" stroke="#262626" tick={{ fill: '#555', fontSize: 10 }} tickLine={false} minTickGap={30} axisLine={false} />
             <YAxis yAxisId="price" domain={['dataMin', 'dataMax']} orientation="right" stroke="transparent" tick={{ fill: '#888', fontSize: 11, fontWeight: 'bold' }} tickLine={false} tickFormatter={formatYAxis} />
@@ -515,10 +497,7 @@ function YahooFinanceChart({ data, intraday, mediumTerm, baseSymbol }: { data: a
             {chartType === 'line' || isComparing ? (
                <Line yAxisId="price" type="monotone" dataKey="price" stroke={isComparing ? "#00d4a0" : "#34d74a"} strokeWidth={1.5} dot={false} isAnimationActive={false} />
             ) : (
-               <>
-                 <Bar yAxisId="price" dataKey={["low", "high"]} shape={<CandleWick />} isAnimationActive={false} />
-                 <Bar yAxisId="price" dataKey={["open", "close"]} shape={<CandleBody />} isAnimationActive={false} />
-               </>
+               <Bar yAxisId="price" dataKey={(d: any) => [d.low, d.high]} shape={<Candle />} isAnimationActive={false} />
             )}
 
             {isComparing && compareTickers.map((t, i) => (
@@ -580,7 +559,7 @@ import { useCurrency } from "@/components/CurrencyContext";
 
 // Universal TradingView Symbol Mapper
 function mapToTradingViewSymbol(ticker: string, chartCurrency: string = 'USD'): string {
-  let parsed = decodeURIComponent(ticker).toUpperCase();
+  const parsed = decodeURIComponent(ticker).toUpperCase();
 
   // Special indices
   if (parsed === '^BSESN' || parsed === 'SENSEX') return 'BSE:SENSEX';
@@ -732,7 +711,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
   const [portfolioShares, setPortfolioShares] = useState<number | ''>('');
 
   // AI Gemini State
-  const [aiAnalysis, setAiAnalysis] = useState<{ summary: string; risk_level: string; growth_outlook: string; key_metric?: string; catalyst?: string } | null>(null);
+  const [aiAnalysis, setAiAnalysis] = useState<{ summary: string; volatility: string; revenue_trend: string; key_metric?: string; check_next?: string } | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState(false);
 
@@ -808,7 +787,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
        const fetchAi = async () => {
           setIsAiLoading(true);
           setAiError(false);
-          const cacheKey = `axis_ai_v3_${ticker}`;
+          const cacheKey = `axis_ai_v4_${ticker}`;
           const cached = localStorage.getItem(cacheKey);
           if (cached && typeof cached === 'string') {
              const parsedCache = JSON.parse(cached);
@@ -843,7 +822,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                    profitMargins: liveData.profitMargins || 0,
                    pegRatio: liveData.pegRatio || 0,
                    freeCashflow: liveData.freeCashflow || 0,
-                   dcfIntrinsic: dcfResults?.perShare || 0,
+                   dcfIntrinsic: dcfResults.perShare,
                    grossMargins: liveData.grossMargins || 0,
                    returnOnEquity: liveData.returnOnEquity || 0,
                    enterpriseValue: liveData.enterpriseValue || 0
@@ -891,7 +870,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
   const displayChange = isCommodity ? rawChange * (liveRates[chartCurrency]?.rate || 1) : rawChange;
 
   // ═══════════════════════════════════════════════════════════════
-  //  REAL FINANCIAL DATA FROM YAHOO FINANCE (SEC-FILING GRADE)
+  //  FUNDAMENTALS FROM YAHOO FINANCE
   // ═══════════════════════════════════════════════════════════════
   const quoteType = liveData?.quoteType || 'EQUITY';
   const isCrypto = quoteType === 'CRYPTOCURRENCY';
@@ -904,14 +883,14 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
   const realSharesOut = liveData?.sharesOutstanding || 0;
   const realFreeCashflow = liveData?.freeCashflow || 0;
   const realOperatingCF = liveData?.operatingCashflow || 0;
-  const realRevenue = liveData?.totalRevenue || 0;
+  const realRevenue = liveData?.revenue || 0;
   const revenueGrowth = liveData?.revenueGrowth || 0;
   const grossMargins = liveData?.grossMargins || 0;
   const operatingMargins = liveData?.operatingMargins || 0;
   const profitMargins = liveData?.profitMargins || 0;
   const returnOnEquity = liveData?.returnOnEquity || 0;
   const debtToEquity = liveData?.debtToEquity || 0;
-  const beta = liveData?.beta || 1.0;
+  const beta = liveData?.beta || 0;
   const bookValue = liveData?.bookValue || 0;
   const priceToBook = liveData?.priceToBook || 0;
   const pegRatio = liveData?.pegRatio || 0;
@@ -927,85 +906,25 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
   const evToEbitda = liveData?.enterpriseToEbitda || 0;
   const totalDebt = liveData?.totalDebt || 0;
   const totalCash = liveData?.totalCash || 0;
-  const high52w = liveData?.fiftyTwoWeekHigh || rawPrice * 1.25;
-  const low52w = liveData?.fiftyTwoWeekLow || rawPrice * 0.75;
-  const dayHigh = liveData?.dayHigh || rawPrice * 1.01;
-  const dayLow = liveData?.dayLow || rawPrice * 0.99;
-  const prevClose = liveData?.previousClose || rawPrice;
-  const openPrice = liveData?.open || rawPrice;
+  const high52w = liveData?.fiftyTwoWeekHigh || 0;
+  const low52w = liveData?.fiftyTwoWeekLow || 0;
+  const dayHigh = liveData?.dayHigh || 0;
+  const dayLow = liveData?.dayLow || 0;
+  const prevClose = liveData?.previousClose || 0;
+  const openPrice = liveData?.open || 0;
   const rawHistoricalData = liveData?.historicalPrices || [];
   
   // Extract just the numbers for the algorithmic backtester backwards compatibility
   const plainHistoricalPrices: number[] = rawHistoricalData.map((h: any) => h.price || 0);
   const historicalPrices = plainHistoricalPrices; // Keep the name for existing logic
 
-  // EPS: real > forward > market-cap implied
-  const estimatedEps = realEps > 0 ? realEps
-    : forwardEps > 0 ? forwardEps
-    : rawPrice > 0 ? rawPrice / 25 : 0;
 
   // ═══════════════════════════════════════════════════════════════
   //  DYNAMIC VALUATION ROUTING ENGINE
   // ═══════════════════════════════════════════════════════════════
 
-  // Sliders — initialized dynamically and user-editable
-  const [growthRate, setGrowthRate] = useState(8);
-  const [tgr, setTgr] = useState(2.5);
-  const [discountRate, setDiscountRate] = useState(10.5);
-
-  React.useEffect(() => {
-    if (liveData) {
-      const initialRouting = computeValuation({
-        ticker,
-        price: rawPrice,
-        marketCap: liveData?.marketCap || 0,
-        totalDebt: liveData?.totalDebt || 0,
-        totalCash: liveData?.totalCash || 0,
-        sharesOutstanding: liveData?.sharesOutstanding || 0,
-        fcf: liveData?.freeCashflow || 0,
-        revenue: liveData?.revenue || 0,
-        revenueGrowth: liveData?.revenueGrowth || 0,
-        ebitda: liveData?.ebitda || 0,
-        netIncome: (liveData?.revenue || 0) * (liveData?.profitMargins || 0),
-        beta: liveData?.beta || 1,
-        sector: liveData?.sector || '',
-        industry: liveData?.industry || '',
-        country: liveData?.country || 'US',
-        dividendYield: liveData?.dividendYield || 0,
-        payoutRatio: liveData?.payoutRatio || 0,
-        eps: realEps,
-      });
-      setGrowthRate(initialRouting.inputs.g1 * 100);
-      setTgr(initialRouting.inputs.gTerm * 100);
-      setDiscountRate((initialRouting.inputs.wacc || initialRouting.inputs.ke) * 100);
-    }
-  }, [liveData, rawPrice, ticker]);
-
-  const dcfResults = React.useMemo(() => {
-    return computeValuation({
-        ticker,
-        price: rawPrice,
-        marketCap: liveData?.marketCap || 0,
-        totalDebt: liveData?.totalDebt || 0,
-        totalCash: liveData?.totalCash || 0,
-        sharesOutstanding: liveData?.sharesOutstanding || 0,
-        fcf: liveData?.freeCashflow || 0,
-        revenue: liveData?.revenue || 0,
-        revenueGrowth: liveData?.revenueGrowth || 0,
-        ebitda: liveData?.ebitda || 0,
-        netIncome: (liveData?.revenue || 0) * (liveData?.profitMargins || 0),
-        beta: liveData?.beta || 1,
-        sector: liveData?.sector || '',
-        industry: liveData?.industry || '',
-        country: liveData?.country || 'US',
-        dividendYield: liveData?.dividendYield || 0,
-        payoutRatio: liveData?.payoutRatio || 0,
-        eps: realEps,
-        userGrowthRate: growthRate,
-        userTgr: tgr,
-        userWacc: discountRate,
-    });
-  }, [liveData, rawPrice, growthRate, tgr, discountRate, ticker]);
+  // Result at the starting assumptions. The Valuation tab has its own sliders.
+  const dcfResults = React.useMemo(() => computeValuation(toValuationInputs(ticker, liveData)), [liveData, ticker]);
 
   // Graham Number cross-check
   const grahamNumber = realEps > 0 && bookValue > 0 ? Math.sqrt(22.5 * realEps * bookValue) : 0;
@@ -1058,7 +977,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
        const { supabase } = await import('@/lib/supabase');
        const { data: { session } } = await supabase.auth.getSession();
        if (!session) {
-           alert("Unauthorized. Institutional access required.");
+           alert("Please sign in to add holdings.");
            setIsInjecting(false);
            return;
        }
@@ -1106,8 +1025,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
           setShowSimulateModal(false);
        }, 2000);
      } catch (err: any) {
-       console.warn("Structural logic failed", err);
-       alert("DATABASE INJECTION FAILED: " + JSON.stringify(err));
+       console.error("Could not add holding", err);
+       alert("The holding could not be saved. Please try again.");
      } finally {
        setIsInjecting(false);
      }
@@ -1148,17 +1067,17 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
         
         {/* SIMULATE MODAL OVERLAY */}
         {showSimulateModal && (
-           <div className="fixed inset-0 bg-[#000]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+           <div className="fixed inset-0 bg-[#000]/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
               <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl w-full max-w-sm overflow-hidden shadow-2xl animate-fade-in relative p-6">
                  {simSuccess ? (
                     <div className="text-center py-6">
                        <Check size={48} className="text-[#34d74a] mx-auto mb-4" />
-                       <h3 className="text-white font-bold tracking-widest text-lg">EXECUTION LOGGED</h3>
+                       <h3 className="text-white font-bold tracking-widest text-lg">HOLDING ADDED</h3>
                     </div>
                  ) : (
                     <>
                        <div className="flex justify-between items-center border-b border-[#262626] pb-4 mb-4">
-                          <h3 className="text-white font-bold tracking-wider uppercase">Simulate Injection</h3>
+                          <h3 className="text-white font-bold tracking-wider uppercase">Add a simulated holding</h3>
                           <button onClick={() => setShowSimulateModal(false)} className="text-gray-500 hover:text-white"><span className="text-xl">&times;</span></button>
                        </div>
                        <div className="space-y-4">
@@ -1171,7 +1090,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                              <input type="number" min="0.01" step="any" value={simQty} onChange={(e) => setSimQty(e.target.value)} className="w-full bg-[#111] border border-[#333] rounded px-3 py-3 text-white focus:outline-none focus:border-[#34d74a] font-mono text-lg" />
                           </div>
                           <button onClick={handleSimulateExecution} disabled={isInjecting} className="w-full bg-[#34d74a] text-black font-bold rounded py-3 mt-4 hover:bg-[#2bc43f] transition-colors shadow-[0_0_15px_rgba(52,215,74,0.3)]">
-                             {isInjecting ? "PROCESSING..." : "CONFIRM ASSET INJECTION"}
+                             {isInjecting ? "PROCESSING..." : "ADD HOLDING"}
                           </button>
                        </div>
                     </>
@@ -1197,7 +1116,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
         <>
         <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6 sm:p-8">
           {/* HEADER */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-6">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between mb-8 gap-6">
             <div className="flex items-center gap-5">
               <div className="w-16 h-16 rounded-full bg-[#111] border border-[#262626] shadow-inner font-black text-2xl flex items-center justify-center text-white shrink-0">
                 {assetName ? assetName.charAt(0) : ticker.charAt(0)}
@@ -1217,7 +1136,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
             </div>
 
             {/* LIVE MARKET METRICS & ACTION BLOCK */}
-            <div className="flex items-center gap-6 border-l border-[#262626] pl-6 md:pl-8 flex-col md:flex-row">
+            <div className="flex flex-wrap items-center gap-6 xl:border-l border-[#262626] xl:pl-8">
                <div className="flex gap-6">
                  {(marketCap > 0) && (
                     <div>
@@ -1238,7 +1157,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                    + Add to Portfolio
                  </button>
                  <button onClick={() => setShowSimulateModal(true)} className="flex-1 md:flex-none bg-[#34d74a]/10 hover:bg-[#34d74a] text-[#34d74a] hover:text-black border border-[#34d74a]/50 py-3 md:py-2 px-6 rounded whitespace-nowrap font-bold uppercase tracking-widest text-xs md:text-sm transition-all shadow-[0_0_15px_rgba(52,215,74,0.1)]">
-                   + Add Logic
+                   + Quick add
                  </button>
                </div>
             </div>
@@ -1297,8 +1216,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
               <span className="text-white font-mono text-lg">{nativeSymbol}{liveData?.fiftyTwoWeekLow?.toLocaleString('en-US', {minimumFractionDigits: 2}) || '-'}</span>
             </div>
             <div className="flex flex-col">
-              <span className="text-gray-500 text-xs font-bold uppercase mb-1 tracking-wider">Yield</span>
-              <span className="text-white font-mono text-lg">{liveData?.forwardEps ? `${((liveData.forwardEps / rawPrice) * 100).toFixed(2)}%` : '-'}</span>
+              <span className="text-gray-500 text-xs font-bold uppercase mb-1 tracking-wider">Div. yield</span>
+              <span className="text-white font-mono text-lg">{liveData?.dividendYield > 0 ? `${(liveData.dividendYield * 100).toFixed(2)}%` : '-'}</span>
             </div>
             <div className="flex flex-col">
               <span className="text-gray-500 text-xs font-bold uppercase mb-1 tracking-wider">Beta</span>
@@ -1310,7 +1229,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
             </div>
           </div>
 
-          {/* AXIS CAP QUANTUM AI ANALYSIS */}
+          {/* Summary */}
           <div className="mb-10 bg-[#0a0a0a] border border-[#34d74a]/40 shadow-[0_0_25px_rgba(52,215,74,0.05)] rounded-2xl p-6 sm:p-8 relative overflow-hidden">
              <div className="absolute top-0 left-0 w-2 h-full bg-gradient-to-b from-[#34d74a] to-[#208f2f]"></div>
              <div className="flex items-center justify-between mb-4 pl-2">
@@ -1331,11 +1250,14 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                       <span className="text-gray-400 text-sm">52-Week Range:</span>{' '}
                       <span className="font-mono text-white">{nativeSymbol}{low52w.toLocaleString('en-US', {minimumFractionDigits: 2})} — {nativeSymbol}{high52w.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
                       <br/>
-                      <span className="text-gray-400 text-sm">DCF Model Estimate ({dcfResults.method}):</span>{' '}
-                      <span className="font-mono text-[#34d74a] font-bold">{nativeSymbol}{dcfResults.perShare.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
-                      <span className="text-gray-500 text-xs ml-2">
-                        ({dcfResults.upsideDownsidePct > 0 ? `${dcfResults.upsideDownsidePct.toFixed(1)}% upside` : `${Math.abs(dcfResults.upsideDownsidePct).toFixed(1)}% downside`} vs market)
-                      </span>
+                      {quoteType === 'EQUITY' && (
+                        <>
+                          <span className="text-gray-400 text-sm">Model estimate at default assumptions:</span>{' '}
+                          <span className="font-mono text-white">
+                            {dcfResults.unavailable ? 'not available' : `${money(dcfResults.perShare, nativeSymbol)} (${Math.abs(dcfResults.upsideDownsidePct).toFixed(1)}% ${dcfResults.upsideDownsidePct >= 0 ? 'above' : 'below'} the price)`}
+                          </span>
+                        </>
+                      )}
                       <br/>
                     </>
                   )}
@@ -1353,23 +1275,23 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
 
         </div>
 
-        {/* ADVANCED INSTITUTIONAL SECTIONS */}
+        {/* Tabs */}
         <div className="mt-8">
           <div className="flex border-b border-[#262626] mb-6 overflow-x-auto custom-scrollbar">
             <button onClick={() => setActiveTab("overview")} className={`pb-3 px-1 mr-6 whitespace-nowrap text-sm font-medium transition-colors ${activeTab === "overview" ? "text-white border-b-2 border-white" : "text-gray-500 hover:text-white"}`}>
-              Terminal Overview
+              Overview
             </button>
             <button onClick={() => setActiveTab("ai")} className={`pb-3 px-1 mr-6 whitespace-nowrap text-sm font-medium transition-colors ${activeTab === "ai" ? "text-[#34d74a] border-b-2 border-[#34d74a]" : "text-gray-500 hover:text-white"}`}>
               <span className="flex items-center gap-2"><svg className="w-3 h-3 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg> AI Analysis</span>
             </button>
             <button onClick={() => setActiveTab("compare")} className={`pb-3 px-1 mr-6 whitespace-nowrap text-sm font-medium transition-colors ${activeTab === "compare" ? "text-white border-b-2 border-white" : "text-gray-500 hover:text-white"}`}>
-              Compare Matrix
+              Compare
             </button>
             <button onClick={() => setActiveTab("dcf")} className={`pb-3 px-1 mr-6 whitespace-nowrap text-sm font-medium transition-colors ${activeTab === "dcf" ? "text-white border-b-2 border-white" : "text-gray-500 hover:text-white"}`}>
-              DCF Valuation Model
+              Valuation
             </button>
             <button onClick={() => setActiveTab("backtest")} className={`pb-3 px-1 mr-6 whitespace-nowrap text-sm font-medium transition-colors ${activeTab === "backtest" ? "text-white border-b-2 border-white" : "text-gray-500 hover:text-white"}`}>
-              Strategy Backtester
+              Backtester
             </button>
             {!isIndianStock && (
               <button onClick={() => setActiveTab("insider")} className={`pb-3 px-1 whitespace-nowrap text-sm font-medium transition-colors ${activeTab === "insider" ? "text-white border-b-2 border-white" : "text-gray-500 hover:text-white"}`}>
@@ -1416,7 +1338,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                 <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6">
                   <h3 className="text-gray-400 text-sm font-bold uppercase mb-4 flex items-center gap-2">
                     <BarChart2 size={16}/> {isCrypto ? 'On-Chain Supply State' : isForex ? 'Liquidity Metrics' : 'Equity Fundamentals'}
-                    {realEps > 0 ? <span className="text-[10px] text-[#34d74a] ml-2">• Live Data</span> : <span className="text-[10px] text-yellow-500 ml-2">• Estimated</span>}
+                    {realEps > 0 ? <span className="text-[10px] text-[#34d74a] ml-2">• Live Data</span> : <span className="text-[10px] text-yellow-500 ml-2">• EPS not reported</span>}
                   </h3>
                   
                   {isCrypto ? (
@@ -1430,7 +1352,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                         <p className="text-lg font-bold text-white">{maxSupply > 0 ? `${(maxSupply / 1e6).toFixed(2)}M` : 'Unlimited'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
-                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Concentration</p>
+                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">24H volume / market cap</p>
                         <p className="text-lg font-bold text-white">{(volume / marketCap * 100).toFixed(2)}%</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
@@ -1441,11 +1363,11 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                   ) : isForex ? (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
-                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Institutional Bid</p>
+                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Bid</p>
                         <p className="text-lg font-bold text-[#34d74a]">{bid.toFixed(4)}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
-                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Institutional Ask</p>
+                        <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Ask</p>
                         <p className="text-lg font-bold text-white">{ask.toFixed(4)}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
@@ -1481,7 +1403,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">Beta (β)</p>
-                        <p className="text-lg font-bold text-white">{beta.toFixed(2)}</p>
+                        <p className="text-lg font-bold text-white">{beta > 0 ? beta.toFixed(2) : 'N/A'}</p>
                       </div>
                       <div className="bg-[#111] p-3 rounded-xl border border-[#262626]">
                         <p className="text-gray-500 text-[10px] font-bold uppercase mb-1">D/E Ratio</p>
@@ -1521,7 +1443,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                     <h3 className="text-white text-xs font-bold uppercase tracking-widest">Live Global Market News</h3>
                   </div>
                   <div className="h-[calc(100%-44px)] p-4 overflow-y-auto custom-scrollbar">
-                    {newsArticles.length > 0 ? newsArticles.slice(0, 6).map((article, i) => (
+                    {newsArticles.length > 0 ? newsArticles.slice(0, 6).map((article: any, i: number) => (
                       <a key={i} href={article.link} target="_blank" rel="noopener noreferrer" className="flex gap-3 py-3 border-b border-[#1a1a1a] last:border-0 hover:bg-[#111] px-2 rounded transition-colors">
                         <div className="flex-1 min-w-0">
                           <p className="text-white text-sm font-medium line-clamp-2">{article.title}</p>
@@ -1545,9 +1467,9 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                 <div className="absolute top-0 left-0 w-1 h-full bg-[#34d74a]"></div>
                 <h2 className="text-2xl font-semibold mb-2 flex items-center gap-3">
                    <svg className="w-6 h-6 text-[#34d74a] animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                   Quantum AI Diagnostics
+                   AI summary
                 </h2>
-                <p className="text-gray-400 text-sm mb-8">Algorithmic NLP synthesis using Google Gemini 2.5 on real-time SEC-grade variance metrics.</p>
+                <p className="text-gray-400 text-sm mb-8">Written by Google Gemini from the Yahoo Finance figures on this page. It can be wrong, and it is not advice.</p>
                 
                 {isAiLoading ? (
                   <div className="bg-[#111] border border-[#262626] rounded-xl p-6 space-y-4 animate-pulse">
@@ -1566,21 +1488,16 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                 ) : aiAnalysis ? (
                   <div className="bg-[#111] border border-[#262626] rounded-xl p-6 space-y-4">
                      <p className="text-gray-300 text-lg leading-relaxed">
-                         <span className="font-semibold text-white">{assetName || ticker}</span> AI SUMMARY: {aiAnalysis.summary}
+                         <span className="font-semibold text-white">{assetName || ticker}</span> {aiAnalysis.summary}
                      </p>
-                     <div className="my-6 border-l-4 border-[#34d74a] pl-4">
-                         <p className="italic text-gray-400">
-                            Our multi-factor algorithmic Discounted Cash Flow (DCF) proxy simulates an intrinsic target boundary near <span className="font-bold text-white pb-0.5">{dcfResults.perShare > 0 ? `${nativeSymbol}${(dcfResults.perShare).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : 'N/A (Insufficient FCF Data)'}</span>.
-                         </p>
-                     </div>
                      <div className="flex gap-4 mt-6">
                          <div className="bg-[#1a1a1a] border border-[#333] px-4 py-2 rounded flex flex-col items-center">
-                             <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Risk Level</span>
-                             <span className={`text-sm font-black tracking-wider ${aiAnalysis.risk_level === 'HIGH' ? 'text-red-500' : aiAnalysis.risk_level === 'MEDIUM' ? 'text-yellow-500' : 'text-[#34d74a]'}`}>{aiAnalysis.risk_level}</span>
+                             <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Price swings</span>
+                             <span className={`text-sm font-black tracking-wider ${aiAnalysis.volatility === 'HIGH' ? 'text-red-500' : aiAnalysis.volatility === 'MEDIUM' ? 'text-yellow-500' : 'text-[#34d74a]'}`}>{aiAnalysis.volatility}</span>
                          </div>
                          <div className="bg-[#1a1a1a] border border-[#333] px-4 py-2 rounded flex flex-col items-center">
-                             <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Growth Outlook</span>
-                             <span className={`text-sm font-black tracking-wider ${['BULLISH', 'STRONG BUY'].includes(aiAnalysis.growth_outlook) ? 'text-[#34d74a]' : 'text-gray-400'}`}>{aiAnalysis.growth_outlook}</span>
+                             <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Revenue</span>
+                             <span className={`text-sm font-black tracking-wider text-gray-300`}>{aiAnalysis.revenue_trend}</span>
                          </div>
                      </div>
                      {aiAnalysis.key_metric && (
@@ -1589,10 +1506,10 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                          <p className="text-white text-sm font-medium mt-1">{aiAnalysis.key_metric}</p>
                        </div>
                      )}
-                     {aiAnalysis.catalyst && (
+                     {aiAnalysis.check_next && (
                        <div className="bg-[#0a0a0a] border border-[#262626] rounded-lg p-4 mt-2">
-                         <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Primary Catalyst</span>
-                         <p className="text-white text-sm font-medium mt-1">{aiAnalysis.catalyst}</p>
+                         <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Check next</span>
+                         <p className="text-white text-sm font-medium mt-1">{aiAnalysis.check_next}</p>
                        </div>
                      )}
                   </div>
@@ -1602,8 +1519,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
 
           {activeTab === "compare" && (
              <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6 md:p-10">
-                <h2 className="text-2xl font-semibold mb-2">Split-Screen Architecture</h2>
-                <p className="text-gray-400 text-sm mb-8">Load an alternate global asset to visualize pure comparative price action identically side-by-side.</p>
+                <h2 className="text-2xl font-semibold mb-2">Compare two assets</h2>
+                <p className="text-gray-400 text-sm mb-8">Pick a second symbol to see its chart beside this one.</p>
                 
                 <div className="flex flex-col lg:flex-row gap-6 h-[600px]">
                    <div className="flex-1 border border-[#262626] rounded-xl overflow-hidden relative">
@@ -1672,153 +1589,20 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
           )}
 
           {activeTab === "dcf" && (
-            <div ref={dcfRef} className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6 md:p-10 relative">
-               <div className="absolute top-6 right-6 z-10">
-                 <button 
-                   onClick={() => downloadAsImage(dcfRef, `${ticker}_DCF_Model.jpg`)} 
+            <div ref={dcfRef} className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-4 md:p-8">
+               <div className="flex items-start justify-between gap-4 mb-6">
+                 <h2 className="text-2xl font-semibold">Valuation</h2>
+                 <button
+                   onClick={() => downloadAsImage(dcfRef, `${ticker}_valuation.jpg`)}
                    disabled={isDownloading}
-                   className="flex items-center gap-2 bg-[#1a1a1a] hover:bg-[#34d74a] hover:text-black text-gray-400 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-colors border border-[#262626] disabled:opacity-50"
+                   className="flex items-center gap-2 bg-[#1a1a1a] hover:bg-[#34d74a] hover:text-black text-gray-400 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border border-[#262626] disabled:opacity-50"
                  >
-                   {isDownloading ? <div className="w-3 h-3 border-2 border-white/20 border-t-[#34d74a] rounded-full animate-spin"></div> : <Camera size={14} />} {isDownloading ? 'Generating...' : 'Download Image'}
+                   <Camera size={14} /> {isDownloading ? 'Saving...' : 'Save image'}
                  </button>
                </div>
-               <h2 className="text-2xl font-semibold mb-2">Dynamic Valuation Routing Engine</h2>
-               <p className="text-[#34d74a] text-sm mb-8 pr-32 font-mono">[{dcfResults.routeType}] <span className="text-gray-400">{dcfResults.method} powered by live market data.</span></p>
-               
-               <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-                 <div className="space-y-6">
-                    <div className="bg-[#111] border border-[#262626] p-4 rounded-xl mb-4">
-                       <p className="text-xs text-gray-500 font-bold uppercase mb-2">Live Financial Data {realFreeCashflow > 0 ? <span className="text-[#34d74a]">• Yahoo Finance</span> : <span className="text-yellow-500">• Estimated</span>}</p>
-                       <div className="flex justify-between text-sm"><span className="text-gray-400">Free Cash Flow (TTM)</span><span className="text-white font-medium">{realFreeCashflow > 0 ? `${(realFreeCashflow / 1e6).toFixed(1)}M ${nativeCurrency}` : 'N/A'}</span></div>
-                       <div className="flex justify-between text-sm mt-1"><span className="text-gray-400">Shares Outstanding</span><span className="text-white font-medium">{realSharesOut > 0 ? `${(realSharesOut / 1e6).toFixed(1)}M` : marketCap > 0 ? `${((marketCap / rawPrice) / 1e6).toFixed(1)}M (Est)` : 'N/A'}</span></div>
-                       {realRevenue > 0 && <div className="flex justify-between text-sm mt-1"><span className="text-gray-400">Total Revenue</span><span className="text-white font-medium">{(realRevenue / 1e9).toFixed(2)}B {nativeCurrency}</span></div>}
-                       {realEps > 0 && <div className="flex justify-between text-sm mt-1"><span className="text-gray-400">EPS (TTM)</span><span className="text-white font-medium">{nativeSymbol}{realEps.toFixed(2)}</span></div>}
-                       {realPE > 0 && <div className="flex justify-between text-sm mt-1"><span className="text-gray-400">P/E Ratio</span><span className="text-white font-medium">{realPE.toFixed(2)}x</span></div>}
-                       <div className="flex justify-between text-sm mt-1"><span className="text-gray-400">Market Cap</span><span className="text-white font-medium">{marketCap > 0 ? `${nativeSymbol}${(marketCap / 1e9).toFixed(2)}B` : 'N/A'}</span></div>
-                    </div>
-                    
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <label className="text-sm font-medium text-gray-300">
-                          {dcfResults.method === 'REV_FCF' ? 'Revenue Growth (Yr 1-5)' : (dcfResults.method === 'RIM' || dcfResults.method === 'DDM_SUSTAINABLE') ? 'Dividend Growth Rate (Yr 1-5)' : 'Projected FCF Growth Rate (Yr 1-5)'}
-                        </label>
-                      </div>
-                      <div className="flex items-center gap-4">
-                         <input type="range" min="1" max="30" value={growthRate} onChange={(e) => setGrowthRate(Number(e.target.value))} className="flex-1 accent-[#34d74a] bg-[#1a1a1a] rounded-lg appearance-none h-2"/>
-                         <input type="number" value={growthRate} onChange={(e) => setGrowthRate(Number(e.target.value))} className="w-20 bg-[#111] border border-[#262626] rounded px-2 py-1 text-[#34d74a] font-bold text-sm focus:border-[#34d74a] outline-none" />
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <label className="text-sm font-medium text-gray-300">
-                           {(dcfResults.method === 'RIM' || dcfResults.method === 'DDM_SUSTAINABLE') ? 'Dividend Growth Rate (Perpetual)' : 'Terminal Growth Rate (Perpetual)'}
-                        </label>
-                      </div>
-                      <div className="flex items-center gap-4">
-                         <input type="range" min="1" max="3" step="0.5" value={tgr} onChange={(e) => setTgr(Number(e.target.value))} className="flex-1 accent-[#34d74a] bg-[#1a1a1a] rounded-lg appearance-none h-2"/>
-                         <input type="number" step="0.5" value={tgr} onChange={(e) => setTgr(Number(e.target.value))} className="w-20 bg-[#111] border border-[#262626] rounded px-2 py-1 text-white font-bold text-sm focus:border-[#34d74a] outline-none" />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <label className="text-sm font-medium text-gray-300">
-                          {(dcfResults.method === 'RIM' || dcfResults.method === 'DDM_SUSTAINABLE') ? 'Cost of Equity (Ke)' : 'Discount Rate (WACC)'}
-                        </label>
-                      </div>
-                      <div className="flex items-center gap-4">
-                         <input type="range" min="5" max="25" step="0.5" value={discountRate} onChange={(e) => setDiscountRate(Number(e.target.value))} className="flex-1 accent-[#34d74a] bg-[#1a1a1a] rounded-lg appearance-none h-2"/>
-                         <input type="number" step="0.5" value={discountRate} onChange={(e) => setDiscountRate(Number(e.target.value))} className="w-20 bg-[#111] border border-[#262626] rounded px-2 py-1 text-white font-bold text-sm focus:border-[#34d74a] outline-none" />
-                      </div>
-                    </div>
-                 </div>
-
-                 <div className="flex flex-col gap-4">
-                    <div className="bg-[#111] p-6 rounded-xl border border-[#262626] flex flex-col justify-center items-center text-center">
-                         <p className="text-gray-400 text-sm font-bold uppercase mb-2">Intrinsic Fair Value / Share</p>
-                         
-                         {dcfResults.flaggedForReview ? (
-                           <div className="flex flex-col items-center">
-                             <div className="text-xl font-bold text-[#f5a623] mb-2 px-4">Valuation Exceeds Bounds</div>
-                             <div className="text-sm text-gray-400 mb-2 px-6">Model implied a premium/discount &gt; 60%. Flagged for manual review.</div>
-                           </div>
-                         ) : (
-                           <>
-                              <div className="text-4xl font-bold text-white mb-2">{nativeSymbol}{(dcfResults.perShare).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
-                              <div className={`text-sm font-medium px-3 py-1 rounded border ${
-                                rawPrice < dcfResults.perShare ? 'border-[#34d74a] text-[#34d74a] bg-[#34d74a]/10' : 'border-[#d73434] text-[#d73434] bg-[#d73434]/10'
-                              }`}>
-                                {rawPrice < dcfResults.perShare ? 'Undervalued (Discount to Intrinsic Value)' : 'Overvalued (Premium to Intrinsic Value)'}
-                              </div>
-                           </>
-                         )}
-                         
-                        <div className="text-[10px] text-gray-500 mt-3 px-4 leading-tight uppercase font-mono tracking-widest text-center">
-                          {dcfResults.method} Projection Model.
-                        </div>
-                    </div>
-                    
-                    <div className="bg-[#111] border border-[#262626] rounded-xl overflow-hidden mt-2">
-                       <table className="w-full text-sm text-left">
-                          <thead className="bg-[#1a1a1a] text-gray-400 text-xs uppercase">
-                             <tr>
-                               <th className="px-4 py-2">Projection Year</th>
-                               <th className="px-4 py-2">{(dcfResults.method === 'RIM' || dcfResults.method === 'DDM_SUSTAINABLE') ? 'Est. Dividends' : 'Est. FCF'}</th>
-                               <th className="px-4 py-2">Present Value</th>
-                             </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#262626]">
-                             {dcfResults.schedule.map(proj => (
-                               <tr key={proj.year} className="hover:bg-[#151515]">
-                                  <td className="px-4 py-2 text-gray-300">Year {proj.year}</td>
-                                  <td className="px-4 py-2 text-white font-mono">{proj.fcf.toFixed(1)}M</td>
-                                  <td className="px-4 py-2 text-[#34d74a] font-mono">{proj.pv.toFixed(1)}M</td>
-                               </tr>
-                             ))}
-                          </tbody>
-                       </table>
-                    </div>
-                    
-                    {dcfResults.sensitivity && dcfResults.sensitivity.length === 5 && (
-                      <div className="bg-[#111] border border-[#262626] rounded-xl overflow-hidden mt-4 p-4">
-                        <p className="text-gray-400 text-xs font-bold uppercase mb-4 text-center tracking-wider">Intrinsic Value Sensitivity Analysis</p>
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-sm text-center">
-                            <thead className="text-gray-500 text-xs">
-                              <tr>
-                                <th className="px-2 py-2 font-medium border-b border-[#262626]">{(dcfResults.method === 'RIM' || dcfResults.method === 'DDM_SUSTAINABLE') ? 'Ke' : 'WACC'} \ TGR</th>
-                                {[-0.01, -0.005, 0, 0.005, 0.01].map((tStep, colIdx) => (
-                                  <th key={colIdx} className="px-2 py-2 font-bold text-gray-300 border-b border-[#262626]">{((dcfResults.inputs.gTerm + tStep) * 100).toFixed(1)}%</th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#262626]/50">
-                              {[-0.01, -0.005, 0, 0.005, 0.01].map((wStep, rowIdx) => {
-                                const baseRate = (dcfResults.method === 'RIM' || dcfResults.method === 'DDM_SUSTAINABLE' || dcfResults.method === 'FCFE') ? dcfResults.inputs.ke : dcfResults.inputs.wacc;
-                                const rate = baseRate + wStep;
-                                return (
-                                  <tr key={rowIdx}>
-                                    <td className="px-2 py-3 font-bold text-gray-300 border-r border-[#262626]/50">{(rate * 100).toFixed(1)}%</td>
-                                    {dcfResults.sensitivity[rowIdx].map((price, colIdx) => {
-                                      const isCenter = rowIdx === 2 && colIdx === 2;
-                                      return (
-                                        <td key={colIdx} className={`px-2 py-3 font-mono ${isCenter ? 'text-[#34d74a] font-bold bg-[#34d74a]/5 border border-[#34d74a]/20 rounded' : 'text-gray-400'}`}>
-                                          {nativeSymbol}{price.toFixed(2)}
-                                        </td>
-                                      );
-                                    })}
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )}
-
-                 </div>
-               </div>
+               {quoteType === 'EQUITY' && liveData?.price > 0
+                 ? <ValuationPanel key={ticker} ticker={ticker} data={liveData} symbol={currencyIcons[baseNativeCurrency] || baseNativeCurrency + " "} />
+                 : <p className="text-gray-400 text-sm">These models value companies, so they do not apply to {ticker}.</p>}
             </div>
           )}
 
@@ -1833,8 +1617,8 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                    {isDownloading ? <div className="w-3 h-3 border-2 border-white/20 border-t-[#34d74a] rounded-full animate-spin"></div> : <Camera size={14} />} {isDownloading ? 'Generating...' : 'Download Image'}
                  </button>
                </div>
-               <h2 className="text-2xl font-semibold mb-2">Hybrid Quant Backtester</h2>
-               <p className="text-gray-400 text-sm mb-8 pr-32">Compare retail Buy & Hold trajectories vs rigorously backtested institutional algorithms (Cost & Slippage Enabled).</p>
+               <h2 className="text-2xl font-semibold mb-2">Backtester</h2>
+               <p className="text-gray-400 text-sm mb-8 pr-32">Compares a simple trading rule with buying and holding. Costs and slippage are included. A rule that worked in the past may not work again.</p>
                
                <div className="w-full max-w-full min-w-0 overflow-x-hidden flex flex-col gap-6">
                  <div className="w-full flex flex-col md:flex-row gap-6 min-w-0 shrink-0">
@@ -1858,7 +1642,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                     </div>
                     <div className="flex-1">
                       <div className="flex justify-between mb-2">
-                        <label className="text-sm font-medium text-gray-300">Algorithmic Overlay</label>
+                        <label className="text-sm font-medium text-gray-300">Trading rule</label>
                       </div>
                       <select value={strategy} onChange={(e) => setStrategy(e.target.value)} className="w-full bg-[#111] border border-[#262626] text-white text-sm rounded-lg p-2.5 outline-none focus:border-[#34d74a]">
                          <option value="MACD Crossover">MACD Crossover</option>
@@ -1901,7 +1685,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                       <>
                         {/* Retail Block */}
                         <div className="bg-[#111] border border-[#262626] rounded-xl p-6 flex flex-col">
-                            <h4 className="text-gray-400 text-xs font-bold uppercase tracking-widest mb-4">Retail Benchmark (B&H)</h4>
+                            <h4 className="text-gray-400 text-xs font-bold uppercase tracking-widest mb-4">Buy and hold</h4>
                             <div className="mb-6 flex-1">
                                <p className="text-sm text-gray-500 mb-1">Final Portfolio Value</p>
                                <div className="text-3xl font-bold text-white mb-2">{nativeSymbol}{(backtestData.benchmark.endValue).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
@@ -1910,7 +1694,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                                   <span className={`font-bold ${backtestData.benchmark.totalReturn >= 0 ? "text-[#34d74a]" : "text-[#d73434]"}`}>{backtestData.benchmark.totalReturn >= 0 ? "+" : ""}{(backtestData.benchmark.totalReturn * 100).toFixed(2)}%</span>
                                </div>
                                <div className="flex justify-between items-center text-sm mt-2">
-                                  <span className="text-gray-400">B&H CAGR</span>
+                                  <span className="text-gray-400">CAGR</span>
                                   <span className="font-bold text-white">{(backtestData.benchmark.cagr * 100).toFixed(2)}%</span>
                                </div>
                                <div className="flex justify-between items-center text-sm mt-2">
@@ -1924,13 +1708,13 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                         <div className={`bg-[#0a0a0a] border shadow-[0_0_20px_rgba(52,215,74,0.05)] rounded-xl p-6 flex flex-col relative overflow-hidden ${backtestData.verdict.winner === 'STRATEGY' ? 'border-[#34d74a]/40' : 'border-[#d73434]/40'}`}>
                             <div className={`absolute top-0 right-0 w-1.5 h-full ${backtestData.verdict.winner === 'STRATEGY' ? 'bg-[#34d74a]' : 'bg-[#d73434]'}`}></div>
                             <h4 className={`${backtestData.verdict.winner === 'STRATEGY' ? 'text-[#34d74a]' : 'text-[#d73434]'} text-xs font-bold uppercase tracking-widest mb-4 flex items-center justify-between`}>
-                               Quant Strategy {backtestData.verdict.winner === 'STRATEGY' ? ' (Winner)' : ' (Lost to B&H)'}
+                               Trading rule {backtestData.strategyStats.numTrades === 0 ? '(made no trades)' : backtestData.verdict.winner === 'STRATEGY' ? '(beat buy and hold)' : '(behind buy and hold)'}
                             </h4>
                             <div className="mb-6 flex-1">
-                               <p className="text-sm text-gray-400 mb-1">Algorithmic End Value</p>
+                               <p className="text-sm text-gray-400 mb-1">Final portfolio value</p>
                                <div className={`text-3xl font-bold mb-2 ${backtestData.verdict.winner === 'STRATEGY' ? 'text-[#34d74a]' : 'text-[#d73434]'}`}>{nativeSymbol}{(backtestData.strategyStats.endValue).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
                                <div className="flex justify-between items-center text-sm border-t border-[#262626] pt-4 mt-4">
-                                  <span className="text-gray-400">Excess CAGR (Alpha)</span>
+                                  <span className="text-gray-400">CAGR vs buy and hold</span>
                                   <span className={`font-bold ${backtestData.strategyStats.excessCAGR >= 0 ? "text-[#34d74a]" : "text-[#d73434]"}`}>{backtestData.strategyStats.excessCAGR >= 0 ? "+" : ""}{(backtestData.strategyStats.excessCAGR * 100).toFixed(2)}%</span>
                                </div>
                                <div className="flex justify-between items-center text-sm mt-2">
@@ -1949,6 +1733,9 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                                </div>
                             </div>
                         </div>
+                        {backtestData.strategyStats.numTrades === 0 && (
+                           <p className="text-sm text-gray-300 bg-[#111] border border-[#262626] rounded-lg p-4 w-full">The rule never triggered in this period, so its return is only the interest on idle cash. There is nothing to compare.</p>
+                        )}
                         {/* Cost & Execution Panel */}
                         {backtestData.flags?.includes("COSTS_EXCEED_EDGE") && (
                            <div className="col-span-full bg-[#d73434]/10 border border-[#d73434]/30 rounded-xl p-4 flex items-start gap-3">
@@ -1966,7 +1753,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                         
                         <div className="col-span-full grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
                            <div className="bg-[#111] border border-[#262626] rounded-xl p-5 flex flex-col">
-                              <h5 className="text-xs text-gray-500 font-bold uppercase tracking-widest mb-4">Risk-Adjusted Alpha</h5>
+                              <h5 className="text-xs text-gray-500 font-bold uppercase tracking-widest mb-4">Risk and return</h5>
                               <div className="grid grid-cols-2 gap-4 flex-1">
                                  <div>
                                     <span className="block text-[10px] text-gray-500 uppercase mb-1">Sharpe Ratio</span>
@@ -1977,7 +1764,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                                     <span className="text-base font-bold text-white">{backtestData.strategyStats.sortino.toFixed(2)}</span>
                                  </div>
                                  <div>
-                                    <span className="block text-[10px] text-gray-500 uppercase mb-1">Jensen's Alpha</span>
+                                    <span className="block text-[10px] text-gray-500 uppercase mb-1">Jensen&apos;s alpha</span>
                                     <span className={`text-base font-bold ${backtestData.strategyStats.jensenAlpha >= 0 ? "text-[#34d74a]" : "text-[#d73434]"}`}>{(backtestData.strategyStats.jensenAlpha * 100).toFixed(2)}%</span>
                                  </div>
                                  <div>
@@ -1993,7 +1780,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                                    Fixed Cost Heavy
                                 </div>
                               )}
-                              <h5 className="text-xs text-gray-500 font-bold uppercase tracking-widest mb-4">Real-World Cost Drag</h5>
+                              <h5 className="text-xs text-gray-500 font-bold uppercase tracking-widest mb-4">Effect of costs</h5>
                               <div className="grid grid-cols-2 gap-4 flex-1">
                                  <div>
                                     <span className="block text-[10px] text-gray-500 uppercase mb-1">Gross Strategy CAGR</span>
@@ -2035,7 +1822,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
 
           {activeTab === "insider" && (
             <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6 md:p-10">
-               <h2 className="text-2xl font-semibold mb-2">Institutional Insider Tracking (SEC Form 4)</h2>
+               <h2 className="text-2xl font-semibold mb-2">Insider trades (SEC Form 4)</h2>
                <p className="text-gray-400 text-sm mb-8">Monitor legally mandated disclosures of executive and director-level transactions.</p>
                
                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
@@ -2102,7 +1889,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
            <div className="px-6 py-4 border-b border-[#262626] bg-[#111] flex items-center justify-between">
               <h2 className="text-xl font-bold tracking-widest uppercase text-white flex items-center gap-2">
                  <AlignLeft className="text-[#34d74a]" size={20} />
-                 {ticker} Intelligence Feed
+                 {ticker} news
               </h2>
               <div className="flex items-center gap-2">
                  <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Source: Yahoo Finance</span>
@@ -2112,11 +1899,11 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
               {isNewsLoading ? (
                 <div className="flex items-center justify-center py-12">
                   <div className="w-6 h-6 border-2 border-[#34d74a] border-t-transparent rounded-full animate-spin"></div>
-                  <span className="ml-3 text-gray-400 text-sm">Fetching intelligence...</span>
+                  <span className="ml-3 text-gray-400 text-sm">Loading news...</span>
                 </div>
               ) : newsArticles.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {newsArticles.map((article, i) => (
+                  {newsArticles.map((article: any, i: number) => (
                     <a
                       key={i}
                       href={article.link}
@@ -2146,7 +1933,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                 </div>
               ) : (
                 <div className="text-center py-12">
-                  <p className="text-gray-500 text-sm">No specific intelligence available for {ticker} at this time.</p>
+                  <p className="text-gray-500 text-sm">No recent news for {ticker}.</p>
                   <p className="text-gray-600 text-xs mt-1">Check the Macro News page for broad market coverage.</p>
                 </div>
               )}
@@ -2154,7 +1941,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
         </div>
 
         {/* PORTFOLIO SLIDE-IN PANEL */}
-        <div className={`fixed top-0 right-0 h-full w-full sm:w-96 bg-[#0a0a0a] border-l border-[#262626] shadow-2xl z-50 transform transition-transform duration-300 ease-in-out ${isPortfolioOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+        <div className={`fixed top-0 right-0 h-full w-full sm:w-96 bg-[#0a0a0a] border-l border-[#262626] shadow-2xl z-[100] transform transition-transform duration-300 ease-in-out ${isPortfolioOpen ? 'translate-x-0' : 'translate-x-full'}`}>
           <div className="flex items-center justify-between p-6 border-b border-[#262626]">
             <h2 className="text-xl font-bold text-white tracking-widest uppercase">Manage Portfolio</h2>
             <button onClick={() => setIsPortfolioOpen(false)} className="text-gray-500 hover:text-white transition-colors">
@@ -2223,9 +2010,12 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                      
                      if (existingAsset) {
                        const newTotalQty = existingAsset.qty + parsedQty;
-                       const newAvgPrice = newTotalQty === 0 ? existingAsset.price : ((existingAsset.qty * existingAsset.price) + (parsedQty * displayPrice)) / newTotalQty;
+                       if (newTotalQty < 0) { alert(`You only hold ${existingAsset.qty}.`); return; }
+                       // Selling does not change what the remaining shares cost.
+                       const newAvgPrice = parsedQty < 0 ? existingAsset.price : ((existingAsset.qty * existingAsset.price) + (parsedQty * displayPrice)) / newTotalQty;
                        await supabase.from('user_portfolios').update({ qty: newTotalQty, price: newAvgPrice }).eq('id', existingAsset.id);
                      } else {
+                       if (parsedQty < 0) { alert(`You do not hold ${ticker}.`); return; }
                        const mappedType = isIndianStock ? 'Equities' : 'Equities'; // Default mapping
                        await supabase.from('user_portfolios').insert([{ user_id: session.user.id, symbol: ticker, name: assetName || ticker, type: mappedType, qty: parsedQty, price: displayPrice }]);
                      }

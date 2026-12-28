@@ -3,7 +3,7 @@
 import { BacktestResult } from "./types";
 
 export function validateBacktest(result: BacktestResult) {
-  const flags: string[] = [];
+  const flags: string[] = [...result.flags];
 
   // SINGLE SOURCE OF TRUTH: The headline end value MUST equal the last point of the returned equity curve.
   if (result.equityCurve.length > 0) {
@@ -27,10 +27,6 @@ export function validateBacktest(result: BacktestResult) {
 
   if (result.trades.length < 5) {
     flags.push("THIN_DATA");
-  }
-
-  if (result.robustness.degradationPct < -0.5) {
-    flags.push("OVERFIT_RISK");
   }
 
   result.flags = flags;

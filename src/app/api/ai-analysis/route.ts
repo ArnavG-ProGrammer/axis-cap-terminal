@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 
 const apiKey = process.env.GEMINI_API_KEY;
+// Google retires models often. Set GEMINI_MODEL to switch without a code change.
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -61,19 +63,19 @@ export async function POST(req: Request) {
 
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash",
+      model: MODEL,
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
           type: SchemaType.OBJECT,
           properties: {
-            summary: { type: SchemaType.STRING, description: "Professional 4-5 sentence deep quantitative institutional thesis. Must reference specific numbers from the data provided. Each sentence should add a distinct analytical dimension." },
-            risk_level: { type: SchemaType.STRING, description: "One of: LOW, MEDIUM, HIGH, EXTREME" },
-            growth_outlook: { type: SchemaType.STRING, description: "One of: BEARISH, NEUTRAL, BULLISH, STRONG BUY, SPECULATIVE" },
-            key_metric: { type: SchemaType.STRING, description: "The single most important metric driving the thesis (e.g. 'P/E of 32.5x is 40% above sector median')" },
-            catalyst: { type: SchemaType.STRING, description: "One sentence describing the primary catalyst or risk factor" }
+            summary: { type: SchemaType.STRING, description: "4-5 plain sentences describing what the supplied figures show. Must cite specific numbers from the data provided." },
+            volatility: { type: SchemaType.STRING, description: "How much the price has moved, judged from beta and the 52-week range. One of: LOW, MEDIUM, HIGH" },
+            revenue_trend: { type: SchemaType.STRING, description: "Reported revenue growth only. One of: SHRINKING, FLAT, GROWING, NOT REPORTED" },
+            key_metric: { type: SchemaType.STRING, description: "The one supplied figure that says most about the company, and why. Do not compare with sector or peer figures, which are not supplied" },
+            check_next: { type: SchemaType.STRING, description: "One sentence naming what the data cannot show and a reader should check next" }
           },
-          required: ["summary", "risk_level", "growth_outlook", "key_metric", "catalyst"]
+          required: ["summary", "volatility", "revenue_trend", "key_metric", "check_next"]
         }
       }
     });
@@ -105,19 +107,16 @@ export async function POST(req: Request) {
     }
 
     const promptText = `
-    ROLE: You are a Lead Quantitative Analyst at AXIS CAP Institutional Terminal. Write a UNIQUE, DATA-SPECIFIC analysis.
+    You summarise market data for students. Use only the figures below.
 
     ${dataBlock}
 
-    INSTRUCTIONS:
-    1. Your summary MUST reference at least 3 specific numbers from the data above.
-    2. Compare the current price to DCF intrinsic value and 52W range position.
-    3. Identify the biggest risk AND the biggest opportunity visible in the data.
-    4. For EQUITIES: Analyze P/E vs growth (PEG), margin quality, and balance sheet leverage.
-    5. For CRYPTO: Analyze price relative to 52W range, volume trends, and market cap dominance.
-    6. For FOREX: Analyze volatility, mean-reversion dynamics, and macro positioning.
-    7. NEVER use vague phrases like "is performing well" or "shows promise". Every sentence must contain a quantitative reference.
-    8. The analysis must be COMPLETELY DIFFERENT for each asset — it should be impossible to confuse analyses of two different stocks.
+    RULES:
+    1. Cite at least 3 specific numbers from the data above, and no number that is not above.
+    2. Never recommend buying, selling or holding, and never predict the price.
+    3. If a figure is N/A, say it is missing. Do not estimate it.
+    4. If the DCF estimate and the price are far apart, say that the model's assumptions may be wrong.
+    5. Name one strength and one weakness visible in the data. Write in plain English.
     `;
 
     const result = await model.generateContent(promptText);

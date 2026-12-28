@@ -1,62 +1,45 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { CurrencyProvider } from "@/components/CurrencyContext";
 import AuthWrapper from "@/components/AuthWrapper";
 import { AuthProvider } from "@/lib/AuthContext";
-import CookieConsent from "@/components/CookieConsent";
+import { SITE_URL } from "@/lib/site";
 import FeedbackWidget from "@/components/FeedbackWidget";
 import Analytics from "@/components/Analytics";
 import InstallPrompt from "@/components/InstallPrompt";
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = localFont({
+  src: "./fonts/inter-latin-wght-normal.woff2",
+  weight: "100 900",
+  display: "swap",
+});
 
 export const viewport: Viewport = {
   themeColor: '#00d4a0',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: 'cover',
 };
 
 export const metadata: Metadata = {
-  title: "AXIS CAP | Institutional Quantitative Terminal",
-  description: "Advanced institutional financial research, DCF valuation, algorithmic backtesting, and portfolio management.",
+  metadataBase: new URL(SITE_URL),
+  title: "AxisCap | See what a share price is assuming",
+  description: "Free company valuations for Indian and US shares, with every number shown.",
   manifest: "/manifest.json",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "AXIS CAP",
-  },
-  icons: {
-    icon: '/favicon.ico',
-    apple: '/apple-touch-icon.png'
-  },
-  keywords: ["finance", "terminal", "institutional", "quantitative", "stock market", "crypto", "forex", "DCF", "backtest"],
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "AxisCap" },
+  icons: { icon: "/favicon.ico", apple: "/apple-touch-icon.png" },
   authors: [{ name: "Arnav Goyal" }],
   openGraph: {
-    title: "AXIS CAP | Institutional Research Terminal",
-    description: "Advanced institutional financial research and algorithmic backtesting.",
-    url: "https://axiscap.com",
-    siteName: "AXIS CAP",
-    images: [
-      {
-        url: "/logo_transparent.png",
-        width: 800,
-        height: 600,
-        alt: "AXIS CAP Terminal",
-      },
-    ],
-    locale: "en_US",
+    title: "AxisCap",
+    description: "Free company valuations for Indian and US shares, with every number shown.",
+    url: "/",
+    siteName: "AxisCap",
+    images: [{ url: "/demo-reliance.png", width: 1280, height: 800, alt: "AxisCap valuation of Reliance Industries" }],
+    locale: "en_GB",
     type: "website",
   },
-  twitter: {
-    card: "summary_large_image",
-    title: "AXIS CAP | Institutional Terminal",
-    description: "Advanced quantitative finance and algorithmic backtesting.",
-    images: ["/logo_transparent.png"],
-  },
+  twitter: { card: "summary_large_image" },
   verification: {
     google: "a1R2AVdXg02GXs9QXvUJ41lebhvGN4_SSgAe6eT2uCM",
   },
@@ -76,7 +59,6 @@ export default function RootLayout({
               <Analytics />
               {children}
               <FeedbackWidget />
-              <CookieConsent />
               <InstallPrompt />
             </AuthWrapper>
           </CurrencyProvider>

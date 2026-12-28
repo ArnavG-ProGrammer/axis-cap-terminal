@@ -99,7 +99,7 @@ export default function ExplorerPage() {
 
    const isLiveMode = searchQuery.length >= 2;
 
-   let filteredFeatured = featuredAssets.filter(a => {
+   const filteredFeatured = featuredAssets.filter(a => {
       if (activeFilter === "ALL") return true;
       if (activeFilter === "INDIA") return a.region === "INDIA";
       if (activeFilter === "US") return a.region === "US";
@@ -554,7 +554,7 @@ function SwipeDeck({ onExit }: { onExit: () => void }) {
 
         {/* Amount Modal */}
         {amountModal.isOpen && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/80 backdrop-blur z-[100] flex items-center justify-center p-4">
             <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl w-full max-w-sm p-6 shadow-2xl relative">
                <button onClick={() => setAmountModal({ isOpen: false, asset: null })} className="absolute top-4 right-4 text-gray-500 hover:text-white">
                  <X size={20} />

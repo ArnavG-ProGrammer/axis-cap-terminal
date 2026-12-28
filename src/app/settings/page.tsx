@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Head from "next/head";
-import { Settings, User, Shield, Bell, Palette, Globe, LogOut, Check, Loader2, Mail } from "lucide-react";
+import { Settings, User, Shield, Palette, Globe, LogOut, Check, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCurrency } from "@/components/CurrencyContext";
 import { useRouter } from "next/navigation";
@@ -17,9 +17,6 @@ export default function SettingsPage() {
 
   // Settings State
   const [displayName, setDisplayName] = useState("");
-  const [emailNotifications, setEmailNotifications] = useState(true);
-  const [priceAlerts, setPriceAlerts] = useState(true);
-  const [dailyDigest, setDailyDigest] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState(currency);
   const [theme, setTheme] = useState("dark");
 
@@ -57,14 +54,7 @@ export default function SettingsPage() {
     }
   };
 
-  const handleSignOut = async (e?: React.MouseEvent<HTMLButtonElement>) => {
-    if (e) {
-      const btn = e.currentTarget;
-      btn.innerHTML = '<div class="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin"></div> Syncing...';
-      btn.disabled = true;
-    }
-    // Simulate checking local queues to ensure all transactions/chats are safely flushed to Supabase
-    await new Promise(r => setTimeout(r, 1200));
+  const handleSignOut = async () => {
     await supabase.auth.signOut();
     localStorage.clear();
     sessionStorage.clear();
@@ -80,16 +70,19 @@ export default function SettingsPage() {
     try {
       if (user) {
         // Delete user data from all tables
-        await Promise.all([
+        const results = await Promise.all([
           supabase.from("user_portfolios").delete().eq("user_id", user.id),
           supabase.from("user_transactions").delete().eq("user_id", user.id),
           supabase.from("user_chat_history").delete().eq("user_id", user.id),
         ]);
+        const failed = results.find((r) => r.error);
+        if (failed?.error) throw failed.error;
       }
       await supabase.auth.signOut();
       router.push("/login");
     } catch (err) {
-      console.error("Account deletion failed", err);
+      console.error("Data deletion failed", err);
+      alert("Some of your data could not be deleted. Nothing else was changed. Please try again.");
     }
   };
 
@@ -121,9 +114,9 @@ export default function SettingsPage() {
         {/* Header */}
         <div className="border-b border-[#262626] pb-6">
           <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
-            <Settings className="text-[#34d74a]" size={28} /> Terminal Settings
+            <Settings className="text-[#34d74a]" size={28} /> Settings
           </h1>
-          <p className="text-gray-400 mt-1">Configure your terminal preferences, notifications, and account security.</p>
+          <p className="text-gray-400 mt-1">Your name, currency and account.</p>
         </div>
 
         {/* Profile Section */}
@@ -211,7 +204,7 @@ export default function SettingsPage() {
               >
                 <Palette size={20} className="mx-auto mb-2" />
                 <div className="text-sm font-bold">Dark Mode</div>
-                <div className="text-[10px] text-gray-500">Institutional Standard</div>
+                <div className="text-[10px] text-gray-500">In use</div>
               </button>
               <button
                 disabled
@@ -222,44 +215,6 @@ export default function SettingsPage() {
                 <div className="text-[10px]">Coming Soon</div>
               </button>
             </div>
-          </div>
-        </section>
-
-        {/* Notifications Section */}
-        <section className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-6 space-y-6">
-          <div className="flex items-center gap-3 border-b border-[#262626] pb-4">
-            <Bell className="text-[#34d74a]" size={20} />
-            <h2 className="text-white font-bold uppercase tracking-wider text-sm">Notifications</h2>
-          </div>
-
-          <div className="space-y-4">
-            {[
-              { label: "Email Notifications", desc: "Receive system alerts and updates via email", state: emailNotifications, set: setEmailNotifications, icon: Mail },
-              { label: "Price Alert Triggers", desc: "Get notified when your price alerts are hit", state: priceAlerts, set: setPriceAlerts, icon: Bell },
-              { label: "Daily Portfolio Digest", desc: "Receive a daily summary of your portfolio performance", state: dailyDigest, set: setDailyDigest, icon: Globe },
-            ].map((item, i) => (
-              <div key={i} className="flex items-center justify-between p-4 bg-[#111] rounded-xl border border-[#262626] hover:border-gray-600 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 bg-[#1a1a1a] rounded-lg flex items-center justify-center">
-                    <item.icon size={18} className="text-gray-400" />
-                  </div>
-                  <div>
-                    <div className="text-white font-medium text-sm">{item.label}</div>
-                    <div className="text-gray-500 text-xs">{item.desc}</div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => item.set(!item.state)}
-                  className={`w-12 h-7 rounded-full transition-all relative ${
-                    item.state ? "bg-[#34d74a]" : "bg-[#333]"
-                  }`}
-                >
-                  <div className={`w-5 h-5 rounded-full bg-white absolute top-1 transition-all shadow-md ${
-                    item.state ? "left-6" : "left-1"
-                  }`}></div>
-                </button>
-              </div>
-            ))}
           </div>
         </section>
 
@@ -297,8 +252,8 @@ export default function SettingsPage() {
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 bg-[#111] rounded-xl border border-red-500/10">
             <div>
-              <div className="text-red-400 font-medium text-sm">Delete Account & Data</div>
-              <div className="text-gray-500 text-xs">Permanently remove all portfolio data, transactions, and chat history</div>
+              <div className="text-red-400 font-medium text-sm">Delete my data</div>
+              <div className="text-gray-500 text-xs">Permanently removes your portfolio, transactions and chat history. To delete the login itself, see the privacy page.</div>
             </div>
             <button
               onClick={handleDeleteAccount}
@@ -312,7 +267,7 @@ export default function SettingsPage() {
         {/* Footer Info */}
         <div className="text-center pt-4 border-t border-[#262626]">
           <p className="text-[10px] text-gray-600 uppercase tracking-widest font-mono">
-            AXIS CAP Terminal v2.0 • Built with Next.js + Supabase + TradingView • Deployed on Vercel
+            AxisCap. Market data from Yahoo Finance, charts from TradingView.
           </p>
         </div>
       </div>

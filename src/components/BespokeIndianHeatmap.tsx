@@ -200,7 +200,7 @@ export default function BespokeIndianHeatmap({ exchange }: { exchange: 'NSE' | '
 
   const rootNode = useMemo(() => {
     if (!data.length) return null;
-    let activeData = zoomedSector ? data.filter(d => (d.sector || 'Other') === zoomedSector) : data;
+    const activeData = zoomedSector ? data.filter(d => (d.sector || 'Other') === zoomedSector) : data;
 
     const sectors: Record<string, HierarchyNode[]> = {};
     activeData.forEach(stock => {
@@ -223,18 +223,19 @@ export default function BespokeIndianHeatmap({ exchange }: { exchange: 'NSE' | '
 
   const leaves = useMemo(() => {
     if (!rootNode) return [];
-    d3.treemap<HierarchyNode>()
+    const laidOut = d3.treemap<HierarchyNode>()
       .size([containerSize.w, containerSize.h])
       .paddingInner(isMobile ? 1 : 1.5)
       .paddingOuter(zoomedSector ? 0 : (isMobile ? 1 : 3))
       .paddingTop(zoomedSector ? 0 : (isMobile ? 14 : 20))
       .round(true)(rootNode);
-    return rootNode.leaves();
+    return laidOut.leaves();
   }, [rootNode, zoomedSector, containerSize, isMobile]);
 
   const groups = useMemo(() => {
     if (!rootNode || zoomedSector) return [];
-    return rootNode.children || [];
+    // The treemap above writes positions onto these same nodes.
+    return (rootNode.children || []) as d3.HierarchyRectangularNode<HierarchyNode>[];
   }, [rootNode, zoomedSector]);
 
   if (loading) {

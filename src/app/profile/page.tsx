@@ -35,7 +35,7 @@ export default function ProfilePage() {
 
       if (error) throw error;
       
-      setMessage({ type: 'success', text: 'Profile identity synchronized successfully. Navigating back...' });
+      setMessage({ type: 'success', text: 'Saved.' });
       
       // Navigate back after a short delay so user sees success message
       setTimeout(() => {
@@ -62,14 +62,14 @@ export default function ProfilePage() {
 
       <div className="mb-8">
         <Link href="/" className="inline-flex items-center text-gray-500 hover:text-white transition-colors text-sm font-bold tracking-widest uppercase mb-6">
-          <ArrowLeft size={16} className="mr-2" /> Return to Terminal
+          <ArrowLeft size={16} className="mr-2" /> Back
         </Link>
         <h1 className="text-3xl font-black text-white tracking-widest uppercase flex items-center gap-3">
           <User className="text-[#34d74a]" size={32} />
-          Identity Management
+          Your profile
         </h1>
         <p className="text-gray-500 mt-2 text-sm max-w-xl leading-relaxed">
-          Configure your institutional display name. This identity will be utilized across the AXIS CAP quantum terminal and ledger systems.
+          This is the name shown inside AxisCap. Only you and the administrator can see it.
         </p>
       </div>
 
@@ -85,7 +85,7 @@ export default function ProfilePage() {
                  {getInitials(fullName || user?.email || '')}
               </div>
               <div className="text-center">
-                 <p className="text-xs text-gray-500 font-bold uppercase tracking-widest">Active Identity</p>
+                 <p className="text-xs text-gray-500 font-bold uppercase tracking-widest">Signed in as</p>
                  <p className="text-white font-medium mt-1 truncate max-w-[150px]">{user?.email}</p>
               </div>
            </div>
@@ -101,7 +101,7 @@ export default function ProfilePage() {
 
               <div className="space-y-2">
                  <label className="text-xs font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
-                    <UserIcon size={14} /> Full Legal Name / Display Alias
+                    <UserIcon size={14} /> Display name
                  </label>
                  <input 
                     type="text" 
@@ -116,7 +116,7 @@ export default function ProfilePage() {
 
               <div className="space-y-2">
                  <label className="text-xs font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
-                    <Shield size={14} /> Authenticated Email
+                    <Shield size={14} /> Email
                  </label>
                  <input 
                     type="email" 
@@ -133,7 +133,7 @@ export default function ProfilePage() {
                     className="bg-[#34d74a] hover:bg-[#2cb23d] text-black font-black uppercase tracking-widest rounded-xl py-4 px-8 flex items-center justify-center gap-2 transition-all disabled:opacity-50 w-full md:w-auto shadow-[0_0_20px_rgba(52,215,74,0.2)]"
                  >
                     {loading ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
-                    Synchronize Identity
+                    Save
                  </button>
               </div>
            </form>

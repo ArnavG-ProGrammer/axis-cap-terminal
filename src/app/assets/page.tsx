@@ -26,7 +26,7 @@ const DonutSegment = ({ cumulativePercent, percent, color }: any) => {
 };
 
 export default function AssetsPage() {
-  const { currencySymbol, multiplier } = useCurrency();
+  const { currencySymbol, getConvertedPrice } = useCurrency();
   const [portfolioData, setPortfolioData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -66,7 +66,7 @@ export default function AssetsPage() {
   }, []);
 
   // Aggregation Logic
-  const totalValue = portfolioData.reduce((acc, curr) => acc + (curr.qty * curr.price), 0);
+  const totalValue = portfolioData.reduce((acc, curr) => acc + curr.qty * getConvertedPrice(curr.price, curr.symbol), 0);
   
   const aggregates = portfolioData.reduce((acc, curr) => {
      let t = curr.type;
@@ -77,7 +77,7 @@ export default function AssetsPage() {
      if (t === 'COMMODITY' || t === 'FUTURE') t = 'Commodities';
      
      if (!acc[t]) acc[t] = 0;
-     acc[t] += (curr.qty * curr.price);
+     acc[t] += curr.qty * getConvertedPrice(curr.price, curr.symbol);
      return acc;
   }, {} as Record<string, number>);
 
@@ -110,16 +110,16 @@ export default function AssetsPage() {
         <div className="flex justify-between items-end mb-10 border-b border-[#262626] pb-6">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3 mb-2">
-              <PieChartIcon className="text-[#34d74a]" size={28} /> Global Asset Allocation
+              <PieChartIcon className="text-[#34d74a]" size={28} /> Asset allocation
             </h1>
-            <p className="text-gray-400 mt-1">Cross-matrix structural risk distribution powered straight from the Supabase core.</p>
+            <p className="text-gray-400 mt-1">How your holdings split by type, at the price you paid.</p>
           </div>
           <div className="text-right flex flex-col items-end">
-             <div className="text-xs text-gray-500 font-bold uppercase tracking-widest pb-1">Combined Portfolio AUM</div>
+             <div className="text-xs text-gray-500 font-bold uppercase tracking-widest pb-1">Total cost</div>
              {isLoading ? (
                 <div className="h-10 flex items-center"><Loader2 className="animate-spin text-[#34d74a]" /></div>
              ) : (
-                <div className="text-4xl font-black text-[#34d74a]">{currencySymbol}{(totalValue * multiplier).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+                <div className="text-4xl font-black text-[#34d74a]">{currencySymbol}{totalValue.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
              )}
           </div>
         </div>
@@ -163,7 +163,7 @@ export default function AssetsPage() {
                           <span className="text-white font-bold text-sm tracking-wider">{c.name}</span>
                        </div>
                        <div className="flex items-center gap-6">
-                          <span className="text-gray-400 font-mono text-sm">{currencySymbol}{(c.value * multiplier).toLocaleString('en-US', {maximumFractionDigits: 0})}</span>
+                          <span className="text-gray-400 font-mono text-sm">{currencySymbol}{c.value.toLocaleString('en-US', {maximumFractionDigits: 0})}</span>
                           <span className="w-16 text-right font-black" style={{ color: c.color }}>{c.percent.toFixed(1)}%</span>
                        </div>
                     </div>

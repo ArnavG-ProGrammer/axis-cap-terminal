@@ -33,7 +33,8 @@ export function calculateMetrics(
   const annualVol = Math.sqrt(variance(dailyReturns)) * Math.sqrt(252);
   const benchVol = Math.sqrt(variance(benchReturns)) * Math.sqrt(252);
 
-  const sharpe = (cagr - annualRf) / (annualVol || 1);
+  // With no trades there is no risk taken, so a ratio would be meaningless.
+  const sharpe = trades.length > 0 && annualVol > 0 ? (cagr - annualRf) / annualVol : 0;
   const benchSharpe = (benchCagr - annualRf) / (benchVol || 1);
 
   const downReturns = dailyReturns.filter(r => r < 0);
@@ -95,7 +96,9 @@ export function calculateMetrics(
   let winner: "STRATEGY" | "BUY_AND_HOLD" = "BUY_AND_HOLD";
   let reason = "";
 
-  if (sharpe > benchSharpe && excessCAGR > 0) {
+  if (trades.length === 0) {
+    reason = "The rule made no trades.";
+  } else if (sharpe > benchSharpe && excessCAGR > 0) {
     winner = "STRATEGY";
     reason = "Strategy beat benchmark on absolute return and risk-adjusted basis.";
   } else if (sharpe > benchSharpe) {

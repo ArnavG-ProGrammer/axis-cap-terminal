@@ -25,7 +25,7 @@ export const macdCrossover: Strategy = {
     const signalLine = new Array(closes.length).fill(NaN);
     
     // Need 9 periods of MACD to start signal line
-    let firstValidMacdIdx = 25;
+    const firstValidMacdIdx = 25;
     if (closes.length > firstValidMacdIdx + 9) {
       let currentSignalEma = macdLine.slice(firstValidMacdIdx, firstValidMacdIdx + 9).reduce((a, b) => a + b, 0) / 9;
       signalLine[firstValidMacdIdx + 8] = currentSignalEma;

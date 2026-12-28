@@ -1,106 +1,80 @@
-// /src/lib/valuation/core.ts
-
-import { ValuationInputs, ValuationResult, ValuationMethod } from "./types";
-import { getMacroRates, calculateWACC, calculateCostOfEquity } from "./rates";
-import { unleverBeta, releverBeta, getSectorDefaultUnleveredBeta } from "./beta";
-import { validateInputs, validateOutputs } from "./validate";
+import type { ValuationInputs, ValuationMethod, ValuationResult } from "./types";
+import { getMacroRates, calculateWACC, calculateCostOfEquity, DEBT_SPREAD } from "./rates";
+import { getSectorDefaultBeta } from "./beta";
+import { validateInputs, validateOutputs, defaultGrowth, lowerConfidence } from "./validate";
 import { selectModel } from "./router";
+import { MIN_SPREAD } from "./terminal";
+import { ModelContext, emptyResult, unavailable } from "./models/context";
 import { runFCFF } from "./models/fcff";
-import { runFCFE } from "./models/fcfe";
 import { runResidualIncome } from "./models/residualIncome";
 import { runDDMSustainable } from "./models/ddmSustainable";
 import { runRevenueToFcf } from "./models/revenueToFcf";
 import { runReverseDcf } from "./reverseDcf";
 import { generateSensitivityGrid } from "./sensitivity";
 
-/**
- * The single entry point for all valuations.
- * @param rawInputs The raw data fetched from Yahoo Finance or user overrides.
- * @param disableReverseDcf Used internally to prevent infinite loops during bisection.
- */
-export function computeValuation(rawInputs: ValuationInputs, disableReverseDcf = false): ValuationResult {
-  // 1. Determine geographic macro constraints
-  const macro = getMacroRates(rawInputs.country);
-  
-  // 2. Validate and clean inputs
-  const { cleanInputs, ctx } = validateInputs(rawInputs, macro);
-  
-  // 3. Setup Cost of Capital
-  let rawBeta = cleanInputs.beta;
-  if (!rawBeta || rawBeta <= 0) {
-    rawBeta = getSectorDefaultUnleveredBeta(cleanInputs.sector, cleanInputs.industry);
-    ctx.warnings.push(`Beta missing. Used sector default unlevered beta of ${rawBeta}.`);
-  }
-  
-  // Assume raw beta from Yahoo is levered. We unlever it to get the asset risk, 
-  // then re-lever it based on the exact capital structure.
-  const debt = cleanInputs.totalDebt || 0;
-  const equity = cleanInputs.marketCap || 0;
-  
-  const betaU = unleverBeta(rawBeta, debt, equity, macro.taxRate);
-  const betaL = releverBeta(betaU, debt, equity, macro.taxRate);
-  
-  // Ke and WACC
-  const ke = calculateCostOfEquity(macro.rf, betaL, macro.erp, macro.crp, 0);
-  const kd = macro.rf + 0.015; // standard spread proxy
-  let wacc = calculateWACC(equity, debt, ke, kd, macro.taxRate);
-  
-  // User WACC override
-  if (cleanInputs.userWacc !== undefined) {
-    wacc = cleanInputs.userWacc / 100;
-  }
-  
-  // Growth
-  let g1 = cleanInputs.userGrowthRate !== undefined 
-    ? cleanInputs.userGrowthRate / 100 
-    : (cleanInputs.revenueGrowth || 0.08); // fallback
-  const gTerm = cleanInputs.userTgr !== undefined 
-    ? cleanInputs.userTgr / 100 
-    : macro.gdpCap;
+const MODELS: Record<ValuationMethod, (m: ModelContext) => ValuationResult> = {
+  FCFF: runFCFF,
+  RIM: runResidualIncome,
+  DDM_SUSTAINABLE: runDDMSustainable,
+  REV_FCF: runRevenueToFcf,
+};
 
-  // 4. Select Route
-  const method = selectModel(cleanInputs);
-  
-  // 5. Execute Model
-  let result: ValuationResult;
-  
-  switch (method) {
-    case "RIM":
-      result = runResidualIncome(cleanInputs, ctx, ke, macro.currency);
-      break;
-    case "DDM_SUSTAINABLE":
-      result = runDDMSustainable(cleanInputs, ctx, ke, macro.currency);
-      break;
-    case "REV_FCF":
-      result = runRevenueToFcf(cleanInputs, ctx, wacc, macro.currency);
-      break;
-    case "FCFE":
-      result = runFCFE(cleanInputs, ctx, ke, g1, gTerm, macro.currency);
-      break;
-    case "FCFF":
-    default:
-      result = runFCFF(cleanInputs, ctx, wacc, g1, gTerm, macro.currency);
-      break;
+/** The single entry point for every valuation. */
+export function computeValuation(rawInputs: ValuationInputs): ValuationResult {
+  const result = runModel(rawInputs);
+  if (!result.unavailable && rawInputs.price > 0) {
+    const equityModel = result.method === "RIM" || result.method === "DDM_SUSTAINABLE";
+    const rate = equityModel ? result.inputs.ke : result.inputs.wacc;
+    const { gdpCap } = getMacroRates(rawInputs.country, rawInputs.currency);
+    result.reverseDCF = runReverseDcf(runModel, rawInputs, result);
+    const { grid, axes } = generateSensitivityGrid(runModel, rawInputs, result, rate, gdpCap);
+    result.sensitivity = grid;
+    result.sensitivityAxes = axes;
+  }
+  return validateOutputs(result);
+}
+
+function runModel(rawInputs: ValuationInputs): ValuationResult {
+  const macro = getMacroRates(rawInputs.country, rawInputs.currency);
+  const { cleanInputs: inputs, ctx } = validateInputs(rawInputs, macro);
+  const method = selectModel(inputs);
+
+  let beta = inputs.beta;
+  if (!(beta > 0)) {
+    beta = getSectorDefaultBeta(inputs.sector, inputs.industry);
+    ctx.dataQuality.warnings.push(`Beta was missing, so a sector figure of ${beta} was used.`);
+    lowerConfidence(ctx, "medium");
+  } else if (beta < 0.3) {
+    ctx.dataQuality.warnings.push(`The reported beta of ${beta.toFixed(2)} is unusually low, which pulls the discount rate down and the estimate up.`);
+    lowerConfidence(ctx, "medium");
   }
 
-  // 6. Reverse DCF & Sensitivity (Only run if this isn't already a bisection call)
-  if (!disableReverseDcf && cleanInputs.price > 0) {
-    // Reverse DCF
-    const rev = runReverseDcf((inputs) => computeValuation(inputs, true), cleanInputs, cleanInputs.price);
-    result.reverseDCF = rev;
-    
-    // Sensitivity Grid
-    const baseDiscount = method === "RIM" || method === "DDM_SUSTAINABLE" || method === "FCFE" ? ke : wacc;
-    result.sensitivity = generateSensitivityGrid(
-      (inputs) => computeValuation(inputs, true),
-      cleanInputs,
-      baseDiscount,
-      gTerm
-    );
+  const equityModel = method === "RIM" || method === "DDM_SUSTAINABLE";
+  let ke = calculateCostOfEquity(macro.rf, beta, macro.erp, macro.crp);
+  const kd = macro.rf + DEBT_SPREAD;
+  let wacc = calculateWACC(inputs.marketCap || 0, inputs.totalDebt || 0, ke, kd, macro.taxRate);
+  if (inputs.userWacc !== undefined) {
+    if (equityModel) ke = inputs.userWacc / 100;
+    else wacc = inputs.userWacc / 100;
   }
+  const rate = equityModel ? ke : wacc;
 
-  // 7. Output Guardrails
-  result = validateOutputs(result);
+  // Growth: dividends grow slowly, young companies are allowed more room.
+  const cap = method === "DDM_SUSTAINABLE" ? 0.06 : method === "REV_FCF" ? 0.4 : undefined;
+  const g1 = inputs.userGrowthRate !== undefined
+    ? inputs.userGrowthRate / 100
+    : method === "RIM" ? 0 : defaultGrowth(inputs, ctx, cap);
+  const gTerm = inputs.userTgr !== undefined ? inputs.userTgr / 100 : Math.min(macro.gTermDefault, Math.max(g1, 0));
 
-  return result;
+  const m: ModelContext = { inputs, ctx, macro, rate, ke, kd, wacc, beta, g1, gTerm };
+  const blank = () => emptyResult(m, method);
+
+  if (!(inputs.sharesOutstanding > 0)) return unavailable(blank(), "Shares outstanding are missing.");
+  if (inputs.currency && inputs.financialCurrency && inputs.currency !== inputs.financialCurrency) {
+    return unavailable(blank(), `The share price is in ${inputs.currency} but the accounts are in ${inputs.financialCurrency}. Use the home-market listing instead.`);
+  }
+  if (method !== "RIM" && rate - gTerm < MIN_SPREAD) {
+    return unavailable(blank(), "The discount rate must be at least one point above perpetual growth.");
+  }
+  return MODELS[method](m);
 }

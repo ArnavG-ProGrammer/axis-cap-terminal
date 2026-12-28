@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AxisCap
 
-## Getting Started
+AxisCap values Indian and US companies and shows every number behind the answer. It also backtests simple trading rules with costs included, and keeps a record of a portfolio.
 
-First, run the development server:
+**Try it without an account:** https://axis-cap-terminal.vercel.app/demo
+
+## How a company is valued
+
+`src/lib/valuation` picks one of four models:
+
+| Model | Used for | Starts from |
+|---|---|---|
+| Discounted cash flow | Most companies with positive cash flow | Free cash flow, with after-tax interest added back |
+| Residual income | Banks, insurers, lenders | Book value per share and return on equity |
+| Dividend discount | Property trusts, high-payout utilities | Dividend paid |
+| Revenue to cash flow | Companies with thin or negative cash flow | Revenue and an assumed 20% margin in year ten |
+
+Each result carries its inputs, a year-by-year schedule, a sensitivity grid and plain warnings. It also reports what growth rate or return on equity today's price implies. If the data cannot support a valuation, the engine says so and gives no number.
+
+### Known limits
+
+- Company data comes from Yahoo Finance and is not checked against filings.
+- Interest rates and risk premiums in `rates.ts` are fixed assumptions from mid-2026. Update them each quarter, along with `RATES_AS_OF`.
+- India's 7% risk-free rate is the government bond yield, which already contains some country risk. The model adds a 3% country premium on top, so Indian estimates lean low.
+- Interest is estimated as debt times an assumed borrowing cost. It is not read from the accounts.
+- London prices arrive in pence, and shares listed abroad often report in another currency. The engine refuses to value both.
+
+## Run it
+
+Needs Node 22 or later.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
+npm test           # valuation, backtest and portfolio tests
+npm run typecheck
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Put these in `.env.local`. Never commit that file.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Needed | Purpose |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Accounts and saved holdings |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | No | Shared cache for market data |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | No | AI summary tab |
+| `RESEND_API_KEY`, `ADMIN_EMAIL` | No | Support form messages |
+| `NEXT_PUBLIC_ADMIN_EMAIL` | No | Whose account sees the admin link |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | No | Contact address on the privacy and terms pages |
+| `NEXT_PUBLIC_SITE_URL` | No | Public address, once a custom domain works |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Database tables and access rules are in `supabase_setup.sql`.
 
-## Learn More
+## Built with
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js, React, Tailwind, Supabase, Upstash Redis, Recharts and `yahoo-finance2`. Built by Arnav Goyal. For learning, not investment advice.

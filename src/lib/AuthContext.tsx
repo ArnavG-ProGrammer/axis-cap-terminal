@@ -4,6 +4,12 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Session, User } from '@supabase/supabase-js';
 
+// This only decides whether the admin link shows. The database rules in
+// supabase_setup.sql decide who can read what. Never use user_metadata here:
+// users can edit their own.
+const isAdminEmail = (email?: string) =>
+  !!email && !!process.env.NEXT_PUBLIC_ADMIN_EMAIL && email.toLowerCase() === process.env.NEXT_PUBLIC_ADMIN_EMAIL.toLowerCase();
+
 // Define the shape of our auth context
 interface AuthContextType {
   session: Session | null;
@@ -39,10 +45,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setIsAuthenticated(!!session);
       
-      // Determine Admin Status (Can be expanded to check specific user metadata rules)
-      const userEmail = session?.user?.email;
-      const isUserAdmin = userEmail === 'arnavsqal@gmail.com' || userEmail === process.env.NEXT_PUBLIC_ADMIN_EMAIL || session?.user?.user_metadata?.role === 'admin';
-      setIsAdmin(!!isUserAdmin);
+      setIsAdmin(isAdminEmail(session?.user?.email));
     };
 
     initializeAuth();
@@ -53,9 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(session?.user ?? null);
         setIsAuthenticated(!!session);
         
-        const userEmail = session?.user?.email;
-        const isUserAdmin = userEmail === 'arnavsqal@gmail.com' || userEmail === process.env.NEXT_PUBLIC_ADMIN_EMAIL || session?.user?.user_metadata?.role === 'admin';
-        setIsAdmin(!!isUserAdmin);
+        setIsAdmin(isAdminEmail(session?.user?.email));
       }
     );
 

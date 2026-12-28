@@ -73,7 +73,7 @@ export default function LoginPage() {
       if (err.status === 429) {
         setError('Rate limit exceeded. Too many attempts. Please try again in 15 minutes.');
       } else {
-        setError(err.message || 'Authentication sequence aborted. Check credentials.');
+        setError(err.message || 'Sign-in failed. Check your email and password.');
       }
     } finally {
       setLoading(false);
@@ -138,8 +138,8 @@ export default function LoginPage() {
                className="w-[85%] h-auto object-contain filter drop-shadow-[0_0_20px_rgba(52,215,74,0.3)]" 
             />
           </div>
-          <h1 className="text-2xl font-black text-white tracking-widest uppercase">Terminal Access</h1>
-          <p className="text-gray-500 text-sm mt-1">Institutional Grade Financial Operations</p>
+          <h1 className="text-2xl font-black text-white tracking-widest uppercase">Sign in to AxisCap</h1>
+          <p className="text-gray-500 text-sm mt-1">Free company valuations and portfolio records</p>
         </div>
 
         <form onSubmit={isForgotPassword ? handleResetPassword : handleAuth} className="bg-[#0a0a0a]/90 backdrop-blur-xl border border-[#262626] rounded-2xl p-8 shadow-2xl">

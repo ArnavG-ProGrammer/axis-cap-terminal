@@ -1,66 +1,47 @@
-// /src/lib/valuation/terminal.ts
+import type { ScheduleRow, ValuationResult } from "./types";
 
-export interface TerminalResult {
-  method: "gordon" | "exitMultiple";
-  value: number;
-  pv: number;
-  pctOfEV: number;
+/** Smallest gap allowed between discount rate and perpetual growth. */
+export const MIN_SPREAD = 0.01;
+
+/** Growth held at g1 until fadeStart, then moved in a straight line to gTerm. */
+export function growthInYear(t: number, g1: number, gTerm: number, fadeStart: number, years: number): number {
+  if (t <= fadeStart) return g1;
+  return g1 - ((g1 - gTerm) * (t - fadeStart)) / (years - fadeStart);
 }
 
-/**
- * Calculates Terminal Value using the Gordon Growth Method.
- */
-export function calculateGordonTerminal(
-  finalFcf: number,
-  discountRate: number,
+/** Projects a cash flow forward along the growth path and discounts each year. */
+export function projectCashFlows(
+  cash0: number,
+  g1: number,
+  gTerm: number,
+  rate: number,
+  years: number,
+  fadeStart: number,
+  midYear: boolean
+): { schedule: ScheduleRow[]; pvSum: number } {
+  const schedule: ScheduleRow[] = [];
+  let cash = cash0;
+  let pvSum = 0;
+  for (let t = 1; t <= years; t++) {
+    const growth = growthInYear(t, g1, gTerm, fadeStart, years);
+    cash *= 1 + growth;
+    const discountFactor = Math.pow(1 + rate, midYear ? t - 0.5 : t);
+    const pv = cash / discountFactor;
+    pvSum += pv;
+    schedule.push({ year: t, growth, fcf: cash, discountFactor, pv });
+  }
+  return { schedule, pvSum };
+}
+
+/** Gordon growth terminal value. With mid-year flows it is discounted at years - 0.5. */
+export function gordonTerminal(
+  finalCash: number,
+  rate: number,
   gTerm: number,
   years: number,
-  midYear = false
-): TerminalResult {
-  // Ensure we don't divide by zero or negative if gTerm >= discountRate
-  const denom = Math.max(discountRate - gTerm, 0.001);
-  const value = (finalFcf * (1 + gTerm)) / denom;
-  
-  const discountPeriod = midYear ? years - 0.5 : years;
-  const pv = value / Math.pow(1 + discountRate, discountPeriod);
-  
-  return {
-    method: "gordon",
-    value,
-    pv,
-    pctOfEV: 0 // Will be set later when EV is known
-  };
-}
-
-/**
- * Calculates Terminal Value using the Exit Multiple Method (Cross-Check).
- */
-export function calculateExitMultipleTerminal(
-  finalEbitda: number,
-  exitMultiple: number,
-  discountRate: number,
-  years: number,
-  midYear = false
-): TerminalResult {
-  const value = finalEbitda * exitMultiple;
-  
-  const discountPeriod = midYear ? years - 0.5 : years;
-  const pv = value / Math.pow(1 + discountRate, discountPeriod);
-  
-  return {
-    method: "exitMultiple",
-    value,
-    pv,
-    pctOfEV: 0
-  };
-}
-
-/**
- * Verifies the divergence between the primary Gordon method and Exit Multiple.
- * Returns true if divergence > 25%.
- */
-export function checkTerminalDivergence(gordon: TerminalResult, exit: TerminalResult): boolean {
-  if (gordon.value === 0) return false;
-  const div = Math.abs(gordon.value - exit.value) / gordon.value;
-  return div > 0.25;
+  midYear: boolean
+): ValuationResult["terminal"] {
+  const value = (finalCash * (1 + gTerm)) / (rate - gTerm);
+  const pv = value / Math.pow(1 + rate, midYear ? years - 0.5 : years);
+  return { method: "gordon", value, pv, pctOfEV: 0 };
 }

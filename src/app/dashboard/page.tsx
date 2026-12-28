@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Head from "next/head";
-import { TrendingUp, TrendingDown, Activity, AlertTriangle, Newspaper, PieChart, ShieldAlert, Sparkles, AlertCircle, Plus, X, Bell, Loader2 } from "lucide-react";
+import { TrendingUp, TrendingDown, PieChart, ShieldAlert, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCurrency } from "@/components/CurrencyContext";
 import { supabase } from "@/lib/supabase";
@@ -13,22 +13,27 @@ const TickerTape = dynamic(
   () => import("react-ts-tradingview-widgets").then((mod) => mod.TickerTape),
   { ssr: false }
 );
-const TimelineWidget = dynamic(
-  () => import("react-ts-tradingview-widgets").then((mod) => mod.Timeline),
-  { ssr: false }
-);
+
+const INDICES = [
+  { symbol: "^GSPC", title: "S&P 500" },
+  { symbol: "^IXIC", title: "NASDAQ" },
+  { symbol: "^NSEI", title: "NIFTY 50" },
+  { symbol: "^VIX", title: "VIX" },
+];
 
 export default function Home() {
   const { currencySymbol, getConvertedPrice, getNativeCurrencySymbol } = useCurrency();
-  const [alertOpen, setAlertOpen] = useState(false);
-  const [alertTicker, setAlertTicker] = useState("AAPL");
-  const [alertPrice, setAlertPrice] = useState("200");
-  const [alertsList, setAlertsList] = useState<any[]>([]);
-  
+  const [indices, setIndices] = useState<Record<string, { price: number; change: number }> | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/batch-quotes?symbols=${encodeURIComponent(INDICES.map((i) => i.symbol).join(","))}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then((data) => setIndices(Object.fromEntries((data.quotes ?? []).map((q: any) => [q.symbol, q]))))
+      .catch(() => setIndices({}));
+  }, []);
+
   const [portfolioData, setPortfolioData] = useState<any[]>([]);
-  const [sessionUser, setSessionUser] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(false);
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});
   const [liveChanges, setLiveChanges] = useState<Record<string, number>>({});
 
@@ -43,7 +48,6 @@ export default function Home() {
       // Fetch Supabase Data
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
-         setSessionUser(session.user.id);
          const { data, error } = await supabase
            .from('user_portfolios')
            .select('*')
@@ -61,7 +65,7 @@ export default function Home() {
               
               await Promise.all(uniqueSymbols.map(async (sym) => {
                  try {
-                    const res = await fetch(`/api/quote?q=${sym}`);
+                    const res = await fetch(`/api/quote?q=${encodeURIComponent(String(sym))}&history=0`);
                     if (res.ok) {
                        const qData = await res.json();
                        priceMap[sym as string] = qData.price || 0;
@@ -81,27 +85,19 @@ export default function Home() {
     fetchDashboardState();
   }, [getConvertedPrice]);
 
-  const totalValue = portfolioData.reduce((acc, curr) => {
-     const currentPrice = livePrices[curr.symbol] || curr.price;
-     return acc + (curr.qty * getConvertedPrice(currentPrice, curr.symbol));
-  }, 0);
+  const holdings = portfolioData.map((h) => ({
+    symbol: h.symbol as string,
+    changePct: liveChanges[h.symbol] || 0,
+    value: h.qty * getConvertedPrice(livePrices[h.symbol] || h.price, h.symbol),
+  }));
+  const totalValue = holdings.reduce((sum, h) => sum + h.value, 0);
 
-  const handleCreateAlert = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAlertsList([{ ticker: alertTicker, desc: `Custom alert set for ${currencySymbol}${alertPrice}`, color: "bg-[#d76034]" }, ...alertsList]);
-    setAlertOpen(false);
-
-    // Prompt native notification permission
-    if ("Notification" in window) {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted") {
-         new Notification(`Alert Created: ${alertTicker}`, {
-            body: `We will notify you on all synced devices when ${alertTicker} hits ${currencySymbol}${alertPrice}.`,
-            icon: '/logo_transparent.png'
-         });
-      }
-    }
-  };
+  // Today's move, worked out from each holding's own percentage change.
+  const dayChange = holdings.reduce((sum, h) => sum + h.value - h.value / (1 + h.changePct / 100), 0);
+  const dayChangePct = totalValue - dayChange > 0 ? (dayChange / (totalValue - dayChange)) * 100 : 0;
+  const largest = holdings.reduce<typeof holdings[number] | null>((top, h) => (!top || h.value > top.value ? h : top), null);
+  const largestShare = largest && totalValue > 0 ? largest.value / totalValue : 0;
+  const mover = holdings.reduce<typeof holdings[number] | null>((top, h) => (!top || Math.abs(h.changePct) > Math.abs(top.changePct) ? h : top), null);
 
   const captureAndShare = async () => {
     const el = document.getElementById("stats-snapshot-area");
@@ -111,7 +107,7 @@ export default function Home() {
        const imageURL = await htmlToImage.toPng(el, { backgroundColor: '#000000', pixelRatio: 2 });
        const link = document.createElement("a");
        link.href = imageURL;
-       link.download = "AXIS_CAP_Analysis.png";
+       link.download = "AxisCap_portfolio.png";
        link.click();
     } catch (e) {
        console.error("Failed to capture snapshot", e);
@@ -121,7 +117,7 @@ export default function Home() {
   return (
     <>
       <Head>
-        <title>AXIS CAP | Institutional Dashboard</title>
+        <title>AxisCap | Dashboard</title>
       </Head>
 
       {/* INITIAL ONBOARDING WIZARD */}
@@ -132,7 +128,7 @@ export default function Home() {
                   <div className="w-12 h-12 bg-[#34d74a]/20 rounded-full flex items-center justify-center mb-6">
                      <Sparkles className="text-[#34d74a]" size={24} />
                   </div>
-                  <h1 className="text-3xl md:text-4xl font-black text-white mb-3 uppercase tracking-wide">Terminal Initialized</h1>
+                  <h1 className="text-3xl md:text-4xl font-black text-white mb-3 uppercase tracking-wide">Welcome to AxisCap</h1>
                   <p className="text-gray-400 mb-8 max-w-xl leading-relaxed text-sm md:text-base">Your portfolio is completely empty. Use the <strong>Surf Market</strong> or <strong>Explorer</strong> modules to search for assets, then add them to your portfolio manually.</p>
 
                   <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -144,27 +140,6 @@ export default function Home() {
                </div>
             </div>
          </div>
-      )}
-
-      {/* ALERT MODAL */}
-      {alertOpen && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[100]">
-          <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-6 w-full max-w-md shadow-2xl relative">
-             <button onClick={() => setAlertOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-white"><X size={20}/></button>
-             <h2 className="text-xl font-bold mb-6 text-white flex items-center gap-2"><Bell size={20} className="text-[#34d74a]"/> Create Market Alert</h2>
-             <form onSubmit={handleCreateAlert} className="space-y-4">
-               <div>
-                 <label className="text-xs text-gray-400 font-bold uppercase mb-2 block">Ticker Symbol</label>
-                 <input required value={alertTicker} onChange={(e) => setAlertTicker(e.target.value.toUpperCase())} className="w-full bg-[#111] border border-[#333] rounded px-3 py-2 text-white focus:outline-none focus:border-[#34d74a]" placeholder="Ex: HDFC"/>
-               </div>
-               <div>
-                 <label className="text-xs text-gray-400 font-bold uppercase mb-2 block">Target Price ({currencySymbol})</label>
-                 <input required type="number" value={alertPrice} onChange={(e) => setAlertPrice(e.target.value)} className="w-full bg-[#111] border border-[#333] rounded px-3 py-2 text-white focus:outline-none focus:border-[#34d74a]" placeholder="Ex: 1500"/>
-               </div>
-               <button type="submit" className="w-full bg-[#34d74a] text-black font-bold rounded py-3 mt-4 hover:bg-[#2bc43f] transition-colors">Set Active Alert</button>
-             </form>
-          </div>
-        </div>
       )}
 
       <div className="max-w-7xl mx-auto space-y-6">
@@ -180,23 +155,24 @@ export default function Home() {
             <h2 className="text-xl font-semibold tracking-tight">Market Overview</h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {[
-              { title: "S&P 500", value: 5130.95, change: "+1.2%", isUp: true },
-              { title: "NASDAQ", value: 16274.94, change: "+1.5%", isUp: true },
-              { title: "NIFTY 50", value: 22336.40, change: "-0.4%", isUp: false },
-              { title: "VIX", value: 13.11, change: "-2.1%", isUp: false, sub: "Low Volatility" },
-            ].map((idx, i) => (
-              <div key={i} className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5 hover:bg-[#141414] transition-colors">
-                <p className="text-gray-400 text-sm font-medium">{idx.title}</p>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-semibold text-white">{idx.value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+            {INDICES.map(({ symbol, title }) => {
+              const q = indices?.[symbol];
+              const isUp = (q?.change ?? 0) >= 0;
+              return (
+                <div key={symbol} className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5">
+                  <p className="text-gray-400 text-sm font-medium">{title}</p>
+                  <p className="mt-2 text-2xl font-semibold text-white">
+                    {q ? q.price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : indices ? 'Unavailable' : '...'}
+                  </p>
+                  {q && (
+                    <p className={`mt-2 flex items-center gap-1 text-sm ${isUp ? "text-[#34d74a]" : "text-[#d73434]"}`}>
+                      {isUp ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+                      {isUp ? '+' : ''}{q.change.toFixed(2)}%
+                    </p>
+                  )}
                 </div>
-                <div className={`mt-2 flex items-center gap-1 text-sm ${idx.isUp ? "text-[#34d74a]" : "text-[#d73434]"}`}>
-                  {idx.isUp ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
-                  <span>{idx.change} {idx.sub && <span className="text-gray-500 ml-2">({idx.sub})</span>}</span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
@@ -209,13 +185,13 @@ export default function Home() {
                 <div>
                   <h2 className="text-lg font-semibold text-gray-400">Total Portfolio Value</h2>
                   <div className="text-4xl font-black mt-2 tracking-tight text-white">{currencySymbol}{totalValue.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
-                  <div className="mt-2 text-[#34d74a] flex items-center gap-1 font-medium">
-                    <TrendingUp size={18} /> +{currencySymbol}{(totalValue * 0.0115).toLocaleString('en-US', {minimumFractionDigits: 2})} (1.15%) <span className="text-gray-500 text-sm ml-2">Today</span>
-                  </div>
+                  {portfolioData.length > 0 && (
+                    <div className={`mt-2 flex items-center gap-1 font-medium ${dayChange >= 0 ? "text-[#34d74a]" : "text-[#d73434]"}`}>
+                      {dayChange >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                      {dayChange >= 0 ? '+' : '-'}{currencySymbol}{Math.abs(dayChange).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} ({dayChangePct.toFixed(2)}%) <span className="text-gray-500 text-sm ml-2">Today</span>
+                    </div>
+                  )}
                 </div>
-                <button className="bg-white text-black px-4 py-2 rounded-md text-sm font-medium hover:bg-gray-200 transition">
-                  Deposit
-                </button>
               </div>
 
               {/* Top Holdings Dynamic */}
@@ -252,104 +228,52 @@ export default function Home() {
                       </div>
                     </Link>
                   )}) : (
-                    <div className="text-gray-500 border border-[#262626] p-4 rounded text-sm text-center">No assets found in Supabase Ledger. Please import CSV or add holding in Portfolio array.</div>
+                    <div className="text-gray-500 border border-[#262626] p-4 rounded text-sm text-center">No holdings yet. Add one by hand or import a CSV file in Portfolio.</div>
                   )}
                 </div>
               </div>
             </section>
             
-            {/* AI Insights & Risk Analysis */}
+            {/* Facts worked out from the holdings above */}
             <div id="stats-snapshot-area" className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-20 pt-4 px-2">
               <div className="md:col-span-2 flex justify-end">
                  <button onClick={captureAndShare} className="bg-[#111] border border-[#262626] text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-lg hover:border-[#34d74a] hover:text-[#34d74a] transition-colors">
                     Share Snapshot
                  </button>
               </div>
-              <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5 border-l-4 border-l-[#d76034]">
-                <h3 className="text-sm font-semibold text-[#d76034] mb-3 flex items-center gap-2">
-                  <Sparkles size={16}/> Dynamic AI Insights
+              <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5">
+                <h3 className="text-sm font-semibold text-gray-400 mb-3 flex items-center gap-2">
+                  <PieChart size={16}/> Your holdings today
                 </h3>
                 <p className="text-sm text-gray-300 leading-relaxed">
-                  {portfolioData.length > 0 
-                    ? `Your exposure contains ${portfolioData.length} unique assets. I have isolated ${portfolioData[0]?.type || 'Equities'} as your heaviest sector concentration based on ledger volume.` 
-                    : `No assets detected. Please integrate a CSV or broker connection to generate AI scoring heuristics.`}
-                  <br/><br/>
-                  <span className="font-semibold text-white">
-                     {portfolioData.length > 0 
-                        ? `${portfolioData[0]?.symbol} is showing reduced volatility inside the consolidation range.` 
-                        : 'Awaiting structural pipeline injection...'}
-                  </span>
+                  {mover
+                    ? `You hold ${holdings.length} ${holdings.length === 1 ? 'asset' : 'assets'}. The biggest move today is ${mover.symbol}, ${mover.changePct >= 0 ? 'up' : 'down'} ${Math.abs(mover.changePct).toFixed(2)}%.`
+                    : 'Add holdings in Portfolio to see a summary here.'}
                 </p>
               </div>
 
               <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5">
-                <h3 className="text-sm font-semibold text-gray-400 mb-4 flex items-center gap-2">
-                  <ShieldAlert size={16}/> Risk Analysis
+                <h3 className="text-sm font-semibold text-gray-400 mb-3 flex items-center gap-2">
+                  <ShieldAlert size={16}/> Concentration
                 </h3>
-                <div className="space-y-4">
-                  {(() => {
-                     let volType = portfolioData.length === 0 ? "N/A" : portfolioData.length > 5 ? "Low" : "Medium";
-                     let volColor = portfolioData.length > 5 ? "bg-[#34d74a]" : "bg-yellow-400";
-                     let divScore = portfolioData.length === 0 ? 0 : Math.min(100, portfolioData.length * 16);
-                     let divText = divScore > 75 ? "High" : divScore > 40 ? "Medium" : "Low";
-                     let divColor = divScore > 75 ? "bg-[#34d74a]" : divScore > 40 ? "bg-yellow-400" : "bg-red-400";
-                     return (
-                        <>
-                           <div>
-                           <div className="flex justify-between text-sm mb-1">
-                             <span className="text-gray-400 font-bold uppercase tracking-wider text-xs">Volatility Index</span>
-                             <span className={`font-semibold ${volColor.replace('bg-', 'text-')}`}>{volType}</span>
-                           </div>
-                           <div className="w-full bg-[#1a1a1a] rounded-full h-2 mt-2 overflow-hidden border border-[#262626]">
-                             <div className={`${volColor} h-2 rounded-full`} style={{width: portfolioData.length > 5 ? '80%' : '40%'}}></div>
-                           </div>
-                           </div>
-                           
-                           <div>
-                           <div className="flex justify-between text-sm mb-1">
-                             <span className="text-gray-400 font-bold uppercase tracking-wider text-xs">Diversification Score</span>
-                             <span className={`font-semibold ${divColor.replace('bg-', 'text-')}`}>{divText}</span>
-                           </div>
-                           <div className="w-full bg-[#1a1a1a] rounded-full h-2 mt-2 overflow-hidden border border-[#262626]">
-                             <div className={`${divColor} h-2 rounded-full`} style={{width: `${divScore}%`}}></div>
-                           </div>
-                           </div>
-                        </>
-                     )
-                  })()}
-                </div>
+                {largest ? (
+                  <>
+                    <p className="text-sm text-gray-300 leading-relaxed">{largest.symbol} is your largest holding, at {(largestShare * 100).toFixed(1)}% of the total.</p>
+                    <div className="w-full bg-[#1a1a1a] rounded-full h-2 mt-3 overflow-hidden border border-[#262626]">
+                      <div className="bg-[#34d74a] h-2 rounded-full" style={{ width: `${largestShare * 100}%` }}></div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-gray-500">Nothing to measure yet.</p>
+                )}
               </div>
             </div>
 
           </div>
 
-          {/* RIGHT SIDEBAR (News & ALerts) */}
+          {/* News */}
           <div className="space-y-6">
             
-            {/* Alerts */}
-            <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-5">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-semibold text-gray-400 flex items-center gap-2">
-                    <AlertCircle size={16}/> Active Alerts
-                  </h3>
-                  <button onClick={() => setAlertOpen(true)} className="text-[#34d74a] text-xs font-bold flex items-center gap-1 hover:text-white transition-colors">
-                    <Plus size={14}/> Add New
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {alertsList.map((al, idx) => (
-                    <div key={idx} className="flex items-start gap-3 p-3 bg-[#111] rounded border border-[#262626]">
-                      <div className={`w-2 h-2 rounded-full ${al.color} mt-1.5`}></div>
-                      <div>
-                        <p className="text-sm font-medium text-white">{al.ticker} Alert Hit</p>
-                        <p className="text-xs text-gray-400 mt-1">{al.desc}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-            </div>
-
-            {/* Institutional News Feed */}
             <NewsFeed />
 
           </div>

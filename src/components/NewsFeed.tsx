@@ -59,7 +59,7 @@ export default function NewsFeed() {
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-[#34d74a] animate-pulse"></div>
           <h3 className="text-sm font-semibold text-gray-400 flex items-center gap-2">
-            <Newspaper size={16}/> Live Institutional Feed
+            <Newspaper size={16}/> Market news
           </h3>
         </div>
         <div className="text-[10px] text-gray-500 uppercase tracking-widest flex items-center gap-1">
@@ -71,10 +71,10 @@ export default function NewsFeed() {
         {loading && news.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-500 gap-3">
             <Loader2 className="animate-spin" size={24} />
-            <span className="text-sm font-medium">Aggregating global feeds...</span>
+            <span className="text-sm font-medium">Loading news...</span>
           </div>
         ) : news.length === 0 ? (
-          <div className="p-5 text-center text-gray-500 text-sm">Data unavailable.</div>
+          <div className="p-5 text-center text-gray-500 text-sm">No news right now.</div>
         ) : (
           <div className="flex flex-col divide-y divide-[#1a1a1a]">
             {news.slice(0, displayCount).map((item, idx) => (

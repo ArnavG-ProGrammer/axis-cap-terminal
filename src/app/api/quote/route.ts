@@ -27,6 +27,9 @@ export async function GET(req: Request) {
         modules: ['price', 'defaultKeyStatistics', 'financialData', 'insiderTransactions', 'netSharePurchaseActivity', 'assetProfile', 'summaryDetail']
       }), CACHE_CONFIG.TTL_PROFILE).catch(() => null);
 
+      // The public demo only needs fundamentals, so it can skip three history requests.
+      const wantsHistory = url.searchParams.get('history') !== '0';
+
       // 3. Fetch historical prices for backtester / extended charting
       const startYearParam = url.searchParams.get('startYear');
       const period1Date = new Date();
@@ -41,7 +44,7 @@ export async function GET(req: Request) {
       
       const cacheKeyRange = startYearParam ? `historical:${q}:${startYearParam}` : `historical:${q}:max`;
 
-      const historyDaily = await cachedYahooFetch(cacheKeyRange, () => yahooFinance.historical(q, {
+      const historyDaily = !wantsHistory ? [] : await cachedYahooFetch(cacheKeyRange, () => yahooFinance.historical(q, {
         period1: period1Date,
         period2: new Date(),
         interval: '1d'
@@ -61,7 +64,7 @@ export async function GET(req: Request) {
 
       const fiveDaysAgo = new Date();
       fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
-      const chartData = await cachedYahooFetch(`chart:${q}`, () => yahooFinance.chart(q, {
+      const chartData = !wantsHistory ? null : await cachedYahooFetch(`chart:${q}`, () => yahooFinance.chart(q, {
         period1: fiveDaysAgo,
         interval: '5m'
       }), CACHE_CONFIG.TTL_QUOTE).catch((e) => {
@@ -82,7 +85,7 @@ export async function GET(req: Request) {
       // 5. Fetch 6-month medium term prices (60-minute interval) for 1M/6M granular views
       const sixMonthsAgo = new Date();
       sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-      const mediumTermData = await cachedYahooFetch(`mediumTerm:${q}`, () => yahooFinance.chart(q, {
+      const mediumTermData = !wantsHistory ? null : await cachedYahooFetch(`mediumTerm:${q}`, () => yahooFinance.chart(q, {
         period1: sixMonthsAgo,
         interval: '60m'
       }), CACHE_CONFIG.TTL_PROFILE).catch((e) => {
@@ -112,9 +115,6 @@ export async function GET(req: Request) {
         ? quote.regularMarketChangePercent 
         : (prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0);
 
-      const high52w = quote.fiftyTwoWeekHigh || price * 1.2;
-      const low52w = quote.fiftyTwoWeekLow || price * 0.8;
-
       return NextResponse.json({
          price,
          change,
@@ -123,13 +123,22 @@ export async function GET(req: Request) {
          marketCap: quote.marketCap || summary?.price?.marketCap || 0,
          name: quote.shortName || quote.longName || q,
          currency: quote.currency || 'USD',
+         financialCurrency: summary?.financialData?.financialCurrency || quote.financialCurrency || quote.currency || 'USD',
+         open: quote.regularMarketOpen || 0,
+         dayHigh: quote.regularMarketDayHigh || 0,
+         dayLow: quote.regularMarketDayLow || 0,
+         previousClose: quote.regularMarketPreviousClose || 0,
+         asOf: quote.regularMarketTime ? new Date(quote.regularMarketTime).toISOString() : null,
+         enterpriseValue: summary?.defaultKeyStatistics?.enterpriseValue || 0,
+         enterpriseToRevenue: summary?.defaultKeyStatistics?.enterpriseToRevenue || 0,
+         enterpriseToEbitda: summary?.defaultKeyStatistics?.enterpriseToEbitda || 0,
          exchange: quote.exchange || summary?.price?.exchangeName || 'NMS',
          quoteType: quote.quoteType || 'EQUITY',
          sector: summary?.assetProfile?.sector || 'Unknown',
          industry: summary?.assetProfile?.industry || 'Unknown',
          country: summary?.assetProfile?.country || 'Unknown',
   
-         // Fundamental data (SEC filing grade)
+         // Fundamentals
          sharesOutstanding: quote.sharesOutstanding || summary?.defaultKeyStatistics?.sharesOutstanding || 0,
          trailingPE: quote.trailingPE || summary?.defaultKeyStatistics?.trailingPE || 0,
          forwardPE: quote.forwardPE || summary?.defaultKeyStatistics?.forwardPE || 0,
@@ -145,7 +154,7 @@ export async function GET(req: Request) {
          bid: quote.bid || 0,
          ask: quote.ask || 0,
 
-         // Cash flow & income (SEC-grade)
+         // Cash flow and income
          freeCashflow: summary?.financialData?.freeCashflow || 0,
          operatingCashflow: summary?.financialData?.operatingCashflow || 0,
          revenue: summary?.financialData?.totalRevenue || 0,
@@ -160,15 +169,15 @@ export async function GET(req: Request) {
          payoutRatio: summary?.summaryDetail?.payoutRatio || 0,
   
          // Risk bounds
-         beta: summary?.defaultKeyStatistics?.beta || 0,
+         beta: summary?.defaultKeyStatistics?.beta || summary?.summaryDetail?.beta || 0,
          debtToEquity: summary?.financialData?.debtToEquity || 0,
          totalDebt: summary?.financialData?.totalDebt || 0,
          totalCash: summary?.financialData?.totalCash || 0,
   
-         fiftyTwoWeekHigh: high52w,
-         fiftyTwoWeekLow: low52w,
-         fiftyDayAverage: quote.fiftyDayAverage || price,
-         twoHundredDayAverage: quote.twoHundredDayAverage || price,
+         fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh || 0,
+         fiftyTwoWeekLow: quote.fiftyTwoWeekLow || 0,
+         fiftyDayAverage: quote.fiftyDayAverage || 0,
+         twoHundredDayAverage: quote.twoHundredDayAverage || 0,
          
          // Institutional Form 4 Data
          insiderTransactions: summary?.insiderTransactions?.transactions || [],

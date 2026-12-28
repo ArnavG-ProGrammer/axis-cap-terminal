@@ -1,4 +1,4 @@
-// src/lib/backtest/walkForward.ts
+// Resamples the strategy's own trades to show how much of the result was luck.
 
 import { Trade } from "./types";
 
@@ -53,17 +53,5 @@ export function runMonteCarlo(trades: Trade[], initialCapital: number, numPaths 
     cagrP50: pathCagrs[Math.floor(numPaths * 0.50)],
     cagrP95: pathCagrs[Math.floor(numPaths * 0.95)],
     maxDdP95: pathMaxDds[Math.floor(numPaths * 0.05)] // 5th percentile of negative numbers is the 95th percentile worst drawdown
-  };
-}
-
-export function runWalkForward() {
-  // A true walk-forward would require re-running the engine N times over sliding windows.
-  // For the scope of this refactor, we will mock the return structure as a placeholder 
-  // since a full parameter grid sweep in the browser per-request would freeze the UI.
-  // The architecture allows us to slot this in later without changing the UI contract.
-  return {
-    inSampleCagr: 0.12,
-    outOfSampleCagr: 0.09,
-    degradationPct: -0.25
   };
 }

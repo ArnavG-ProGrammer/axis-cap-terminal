@@ -1,10 +1,11 @@
 // src/lib/backtest/__tests__/backtest.test.ts
+import { describe, it, expect, beforeEach, vi, type Mock } from "vitest";
 import { runBacktest } from "../engine";
 import { fetchBacktestData } from "../data";
 
 // Mock the fetcher for testing
-jest.mock("../data", () => ({
-  fetchBacktestData: jest.fn()
+vi.mock("../data", () => ({
+  fetchBacktestData: vi.fn()
 }));
 
 const mockBars = Array.from({ length: 500 }, (_, i) => {
@@ -22,7 +23,7 @@ const mockBars = Array.from({ length: 500 }, (_, i) => {
 
 describe("Hybrid Quant Backtester Regression Tests", () => {
   beforeEach(() => {
-    (fetchBacktestData as jest.Mock).mockResolvedValue({
+    (fetchBacktestData as Mock).mockResolvedValue({
       status: "OK",
       bars: mockBars
     });
@@ -44,7 +45,7 @@ describe("Hybrid Quant Backtester Regression Tests", () => {
   });
 
   it("Test E: Data gate triggers INSUFFICIENT_DATA if bars < required", async () => {
-    (fetchBacktestData as jest.Mock).mockResolvedValue({
+    (fetchBacktestData as Mock).mockResolvedValue({
       status: "INSUFFICIENT_DATA",
       bars: mockBars.slice(0, 50)
     });
@@ -107,5 +108,19 @@ describe("Hybrid Quant Backtester Regression Tests", () => {
     const gm1 = results[0].strategyStats.grossEndValue / capitals[0];
     const gm2 = results[1].strategyStats.grossEndValue / capitals[1];
     expect(Math.abs(gm1 - gm2)).toBeLessThan(0.0001);
+  });
+});
+
+describe("When a rule never trades", () => {
+  it("does not claim to beat buy and hold", async () => {
+    const falling = Array.from({ length: 500 }, (_, i) => {
+      const close = 200 - i * 0.2;
+      return { date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().split("T")[0], open: close, high: close, low: close, close, volume: 1 };
+    });
+    (fetchBacktestData as Mock).mockResolvedValue({ status: "OK", bars: falling });
+    const res = await runBacktest({ ticker: "FALL", currency: "USD", strategy: "MACD_CROSSOVER", startYear: 2020, initialCapital: 10000, costsEnabled: true });
+    expect(res.strategyStats.numTrades).toBe(0);
+    expect(res.strategyStats.sharpe).toBe(0);
+    expect(res.verdict.winner).toBe("BUY_AND_HOLD");
   });
 });

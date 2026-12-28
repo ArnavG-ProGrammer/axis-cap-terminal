@@ -47,7 +47,7 @@ export default function FeedbackWidget() {
            <div className="bg-[#111] border border-[#262626] p-6 rounded-2xl w-full max-w-md relative shadow-2xl">
              <button onClick={() => setIsOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-white"><X size={20}/></button>
              <h2 className="text-xl font-bold text-white mb-2">Contact Support</h2>
-             <p className="text-sm text-gray-400 mb-6">Encountered an issue or need quantitative assistance? Send us a message.</p>
+             <p className="text-sm text-gray-400 mb-6">Found a problem or have an idea? Your message goes straight to Arnav.</p>
              
              {status === "sent" ? (
                <div className="bg-[#34d74a]/10 border border-[#34d74a] text-[#34d74a] p-4 rounded-lg font-bold text-center">Message Sent Successfully!</div>
@@ -56,7 +56,7 @@ export default function FeedbackWidget() {
                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} required placeholder="Your Email Address" className="w-full bg-[#0a0a0a] border border-[#262626] rounded-lg px-4 py-3 text-white focus:outline-none focus:border-[#34d74a]" />
                  <textarea value={message} onChange={e => setMessage(e.target.value)} required placeholder="Describe your issue or feedback..." rows={4} className="w-full bg-[#0a0a0a] border border-[#262626] rounded-lg px-4 py-3 text-white focus:outline-none focus:border-[#34d74a]" />
                  <button type="submit" disabled={status === "sending"} className="w-full bg-[#34d74a] text-black font-bold py-3 rounded-lg hover:bg-[#2bc43f] transition-colors disabled:opacity-50">
-                   {status === "sending" ? "Sending..." : "Submit Ticket"}
+                   {status === "sending" ? "Sending..." : "Send"}
                  </button>
                  {status === "error" && <p className="text-red-500 text-xs text-center">Failed to send message. Please try again.</p>}
                </form>

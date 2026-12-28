@@ -45,7 +45,7 @@ export async function GET(req: Request) {
     const data = validQuotes.map(q => ({
       name: q.shortName || q.symbol,
       symbol: q.symbol,
-      value: q.marketCap || 1000000000, // Fallback weight if marketCap is missing
+      value: q.marketCap || 0,
       change: q.regularMarketChangePercent || 0,
       price: q.regularMarketPrice || 0,
       currency: q.currency,

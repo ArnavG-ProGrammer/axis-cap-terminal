@@ -96,7 +96,7 @@ export default function NewsPage() {
              <div className="px-6 py-4 border-b border-[#262626] flex items-center justify-between bg-[#111]">
                  <div className="flex items-center gap-3">
                     <Newspaper className="text-[#34d74a]" size={18} />
-                    <h2 className="text-sm uppercase font-bold tracking-widest text-white">Global Institutional Feed</h2>
+                    <h2 className="text-sm uppercase font-bold tracking-widest text-white">Market news</h2>
                  </div>
                  <span className="text-xs text-gray-500 font-bold tracking-widest uppercase">Aggregated Pipeline</span>
              </div>

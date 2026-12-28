@@ -159,7 +159,7 @@ function calculateCosts(notional: number, currency: "USD" | "INR", side: "BUY" |
   if (currency === "USD") {
     // US Equity Defaults
     // retail default: 0 commission (fixed)
-    let fixed = 0;
+    const fixed = 0;
     let variable = 0;
     if (side === "SELL") {
       variable += notional * 0.0000278; // SEC fee 0.00278%
