@@ -49,7 +49,6 @@ export async function GET(req: Request) {
       change: q.regularMarketChangePercent || 0,
       price: q.regularMarketPrice || 0,
       currency: q.currency,
-      sector: q.sector || 'Financials',
       volume: q.regularMarketVolume || 0,
       avgVolume: q.averageDailyVolume3Month || 0
     }));
