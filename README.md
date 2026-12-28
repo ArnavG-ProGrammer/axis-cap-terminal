@@ -53,4 +53,4 @@ Database tables and access rules are in `supabase_setup.sql`.
 
 ## Built with
 
-Next.js, React, Tailwind, Supabase, Upstash Redis, Recharts and `yahoo-finance2`. Built by Arnav Goyal. For learning, not investment advice.
+Next.js, React, Tailwind, Supabase, Upstash Redis, Recharts and `yahoo-finance2`. Built by Arnav Goyal, who uses AI coding tools, including Claude. For learning, not investment advice.
