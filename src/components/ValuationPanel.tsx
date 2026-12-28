@@ -88,11 +88,13 @@ const Row = ({ label, value, strong }: { label: string; value: string; strong?: 
 function assumptionRows(r: ValuationResult, symbol: string): [string, string][] {
   const i = r.inputs;
   const rows: [string, string][] = [
-    [`Risk-free rate (${i.ratesAsOf})`, pct(i.rf)],
-    ["Equity risk premium", pct(i.erp)],
-    ["Beta", i.beta.toFixed(2)],
+    [`Government bond yield (${i.ratesAsOf})`, pct(i.bondYield, 2)],
+    ["Less the default risk in that yield", pct(-i.defaultSpread, 2)],
+    ["Risk-free rate", pct(i.rf, 2)],
+    ["Equity risk premium, mature market", pct(i.erp, 2)],
+    ["Country risk premium", pct(i.crp, 2)],
+    i.reportedBeta === null ? ["Beta, sector figure", i.beta.toFixed(2)] : [`Beta (reported ${i.reportedBeta.toFixed(2)}, moved a third towards 1)`, i.beta.toFixed(2)],
   ];
-  if (i.crp > 0) rows.splice(2, 0, ["Country risk premium", pct(i.crp)]);
   rows.push(["Cost of equity", pct(i.ke)]);
   if (r.method === "FCFF" || r.method === "REV_FCF") {
     rows.push(["Cost of debt, before tax", pct(i.kd)], ["Tax rate", pct(i.taxRate)], ["WACC", pct(i.wacc)]);
@@ -155,7 +157,7 @@ export default function ValuationPanel({ ticker, data, symbol }: { ticker: strin
             <Slider label={isRim ? "Book value growth, years 1 to 10" : equityModel ? "Dividend growth, years 1 to 5" : r.method === "REV_FCF" ? "Revenue growth, years 1 to 5" : "Cash flow growth, years 1 to 5"} value={r.inputs.g1 * 100} min={-10} max={40} step={0.5} onChange={setGrowth} />
             {isRim
               ? <Slider label="Return on equity" value={r.inputs.roe * 100} min={0} max={40} step={0.5} onChange={setLong} />
-              : <Slider label="Growth after year 10" value={r.inputs.gTerm * 100} min={0} max={r.currency === "INR" ? 5.5 : 3.5} step={0.25} onChange={setLong} />}
+              : <Slider label="Growth after year 10" value={r.inputs.gTerm * 100} min={0} max={r.currency === "INR" ? 5.25 : 3.5} step={0.25} onChange={setLong} />}
             <Slider label={equityModel ? "Cost of equity" : "Discount rate (WACC)"} value={baseRate * 100} min={5} max={25} step={0.25} onChange={setRate} />
           </div>
           <button type="button" onClick={reset} disabled={!changed} className="mt-5 text-sm text-gray-300 border border-[#333] rounded-lg px-4 py-2 hover:text-white hover:border-gray-500 disabled:opacity-40">

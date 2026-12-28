@@ -1,6 +1,6 @@
 import type { ValuationInputs, ValuationMethod, ValuationResult } from "./types";
 import { getMacroRates, calculateWACC, calculateCostOfEquity, DEBT_SPREAD } from "./rates";
-import { getSectorDefaultBeta } from "./beta";
+import { adjustBeta, getSectorDefaultBeta } from "./beta";
 import { validateInputs, validateOutputs, defaultGrowth, lowerConfidence } from "./validate";
 import { selectModel } from "./router";
 import { MIN_SPREAD } from "./terminal";
@@ -39,19 +39,23 @@ function runModel(rawInputs: ValuationInputs): ValuationResult {
   const { cleanInputs: inputs, ctx } = validateInputs(rawInputs, macro);
   const method = selectModel(inputs);
 
-  let beta = inputs.beta;
-  if (!(beta > 0)) {
+  const reportedBeta = inputs.beta > 0 ? inputs.beta : null;
+  let beta: number;
+  if (reportedBeta === null) {
     beta = getSectorDefaultBeta(inputs.sector, inputs.industry);
     ctx.dataQuality.warnings.push(`Beta was missing, so a sector figure of ${beta} was used.`);
     lowerConfidence(ctx, "medium");
-  } else if (beta < 0.3) {
-    ctx.dataQuality.warnings.push(`The reported beta of ${beta.toFixed(2)} is unusually low, which pulls the discount rate down and the estimate up.`);
-    lowerConfidence(ctx, "medium");
+  } else {
+    beta = adjustBeta(reportedBeta);
+    if (reportedBeta < 0.3) {
+      ctx.dataQuality.warnings.push(`The reported beta of ${reportedBeta.toFixed(2)} is unusually low. Even after adjustment to ${beta.toFixed(2)}, it pulls the discount rate down and the estimate up.`);
+      lowerConfidence(ctx, "medium");
+    }
   }
 
   const equityModel = method === "RIM" || method === "DDM_SUSTAINABLE";
   let ke = calculateCostOfEquity(macro.rf, beta, macro.erp, macro.crp);
-  const kd = macro.rf + DEBT_SPREAD;
+  const kd = macro.bondYield + DEBT_SPREAD;
   let wacc = calculateWACC(inputs.marketCap || 0, inputs.totalDebt || 0, ke, kd, macro.taxRate);
   if (inputs.userWacc !== undefined) {
     if (equityModel) ke = inputs.userWacc / 100;
@@ -66,7 +70,7 @@ function runModel(rawInputs: ValuationInputs): ValuationResult {
     : method === "RIM" ? 0 : defaultGrowth(inputs, ctx, cap);
   const gTerm = inputs.userTgr !== undefined ? inputs.userTgr / 100 : Math.min(macro.gTermDefault, Math.max(g1, 0));
 
-  const m: ModelContext = { inputs, ctx, macro, rate, ke, kd, wacc, beta, g1, gTerm };
+  const m: ModelContext = { inputs, ctx, macro, rate, ke, kd, wacc, beta, reportedBeta, g1, gTerm };
   const blank = () => emptyResult(m, method);
 
   if (!(inputs.sharesOutstanding > 0)) return unavailable(blank(), "Shares outstanding are missing.");

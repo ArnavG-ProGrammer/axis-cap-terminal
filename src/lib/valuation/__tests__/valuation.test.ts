@@ -2,7 +2,12 @@ import { describe, it, expect } from "vitest";
 import { computeValuation } from "../core";
 import { axisAround } from "../sensitivity";
 import { PERSISTENCE } from "../models/residualIncome";
+import { getMacroRates, DEBT_SPREAD } from "../rates";
 import type { ValuationInputs } from "../types";
+
+const us = getMacroRates("US", "USD");
+const india = getMacroRates("India", "INR");
+const usDebt = us.bondYield + DEBT_SPREAD;
 
 const tsla: ValuationInputs = {
   ticker: "TSLA", country: "US", currency: "USD", price: 150.26, sharesOutstanding: 3180, marketCap: 477826,
@@ -30,7 +35,7 @@ describe("FCFF model", () => {
   });
 
   it("adds after-tax interest back before subtracting debt", () => {
-    const interest = 9556 * (0.042 + 0.015) * (1 - 0.21);
+    const interest = 9556 * usDebt * (1 - 0.21);
     expect(r.inputs.interestAddBack).toBeCloseTo(interest, 6);
     expect(r.inputs.fcf0).toBeCloseTo(5252 + interest, 6);
   });
@@ -38,7 +43,7 @@ describe("FCFF model", () => {
   it("gives debt-free and debt-funded versions of one business the same enterprise value", () => {
     const debt = 100000;
     const a = computeValuation({ ...tsla, totalDebt: 0, fcf: 20000 });
-    const b = computeValuation({ ...tsla, totalDebt: debt, fcf: 20000 - debt * 0.057 * 0.79 });
+    const b = computeValuation({ ...tsla, totalDebt: debt, fcf: 20000 - debt * usDebt * 0.79 });
     expect(b.enterpriseValue).toBeCloseTo(a.enterpriseValue, 4);
   });
 
@@ -49,7 +54,7 @@ describe("FCFF model", () => {
   });
 
   it("reports the assumptions it used", () => {
-    expect(r.inputs).toMatchObject({ rf: 0.042, erp: 0.05, taxRate: 0.21, wacc: 0.141 });
+    expect(r.inputs).toMatchObject({ rf: us.rf, erp: us.erp, taxRate: 0.21, wacc: 0.141 });
   });
 
   it("compares the terminal value with today's EV/EBITDA", () => {
@@ -73,7 +78,7 @@ describe("Residual income model for banks", () => {
   });
 
   it("matches a hand calculation", () => {
-    const ke = 0.07 + 0.05 + 0.03;
+    const ke = india.rf + india.erp + india.crp;
     const g = 0.16 * 0.75;
     let book = 500, pv = 0, ri = 0;
     for (let t = 1; t <= 10; t++) {
@@ -86,7 +91,7 @@ describe("Residual income model for banks", () => {
   });
 
   it("is worth exactly book value when ROE equals the cost of equity", () => {
-    expect(computeValuation({ ...bank, returnOnEquity: 0.15 }).perShare).toBeCloseTo(500, 8);
+    expect(computeValuation({ ...bank, returnOnEquity: india.rf + india.erp + india.crp }).perShare).toBeCloseTo(500, 8);
   });
 
   it("is worth less than book value when ROE is below the cost of equity", () => {
@@ -94,7 +99,7 @@ describe("Residual income model for banks", () => {
   });
 
   it("responds to the user's cost of equity", () => {
-    expect(computeValuation({ ...bank, userWacc: 12 }).perShare).toBeGreaterThan(r.perShare);
+    expect(computeValuation({ ...bank, userWacc: 11 }).perShare).toBeGreaterThan(r.perShare);
   });
 
   it("refuses to guess when book value is missing", () => {
@@ -121,7 +126,7 @@ describe("Other routes", () => {
   it("uses dollar rates for an Indian company priced in dollars", () => {
     const r = computeValuation({ ...tsla, country: "India" });
     expect(r.currency).toBe("USD");
-    expect(r.inputs.rf).toBe(0.042);
+    expect(r.inputs.rf).toBe(us.rf);
   });
 
   it("stops when price and accounts are in different currencies", () => {
@@ -170,10 +175,37 @@ describe("Reverse DCF", () => {
   it("solves for return on equity for banks", () => {
     const r = computeValuation({ ...bank, price: 520, marketCap: 520000 });
     expect(r.reverseDCF.metric).toBe("roe");
-    expect(r.reverseDCF.implied!).toBeGreaterThan(0.15);
+    expect(r.reverseDCF.implied!).toBeGreaterThan(india.rf + india.erp + india.crp);
   });
 
   it("describes the price without recommending anything", () => {
     expect(computeValuation(tsla).reverseDCF.note).not.toMatch(/buy|sell|rich|discount|fair|undervalued|overvalued/i);
+  });
+});
+
+describe("Rates", () => {
+  it("counts country risk once", () => {
+    // Someone who earns the bond yield is already paid for default risk, so it comes out first.
+    for (const r of [us, india]) expect(r.rf).toBeCloseTo(r.bondYield - r.defaultSpread, 12);
+  });
+
+  it("keeps perpetual growth below the risk-free rate", () => {
+    for (const r of [us, india]) expect(r.gdpCap).toBeLessThan(r.rf);
+  });
+});
+
+describe("Beta", () => {
+  it("moves a reported beta a third of the way towards 1", () => {
+    const r = computeValuation({ ...tsla, beta: 0.15 });
+    expect(r.inputs.reportedBeta).toBe(0.15);
+    expect(r.inputs.beta).toBeCloseTo(0.4333, 4);
+    expect(r.dataQuality.warnings.join()).toContain("0.15");
+  });
+
+  it("leaves a beta of 1 alone and uses the sector figure when none is reported", () => {
+    expect(computeValuation({ ...tsla, beta: 1 }).inputs.beta).toBeCloseTo(1, 12);
+    const x = computeValuation({ ...tsla, beta: 0 });
+    expect(x.inputs.reportedBeta).toBeNull();
+    expect(x.inputs.beta).toBe(1.3);
   });
 });

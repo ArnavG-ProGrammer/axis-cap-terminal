@@ -14,6 +14,7 @@ export interface ModelContext {
   kd: number;
   wacc: number;
   beta: number;
+  reportedBeta: number | null;
   g1: number;
   gTerm: number;
 }
@@ -37,11 +38,14 @@ export function emptyResult(m: ModelContext, method: ValuationMethod): Valuation
       ke: m.ke,
       kd: m.kd,
       taxRate: macro.taxRate,
+      bondYield: macro.bondYield,
+      defaultSpread: macro.defaultSpread,
       rf: macro.rf,
       erp: macro.erp,
       crp: macro.crp,
       ratesAsOf: RATES_AS_OF,
       beta: m.beta,
+      reportedBeta: m.reportedBeta,
       g1: m.g1,
       gTerm: m.gTerm,
       roe: 0,

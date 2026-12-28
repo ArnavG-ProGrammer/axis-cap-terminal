@@ -71,11 +71,16 @@ export interface ValuationResult {
     ke: number;
     kd: number;
     taxRate: number;
+    bondYield: number;
+    defaultSpread: number;
     rf: number;
     erp: number;
     crp: number;
     ratesAsOf: string;
+    /** Beta used, after adjustment towards 1. */
     beta: number;
+    /** Beta as the data source reports it, or null when it is missing. */
+    reportedBeta: number | null;
     g1: number;
     gTerm: number;
     roe: number;

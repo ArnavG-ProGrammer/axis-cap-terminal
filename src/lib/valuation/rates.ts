@@ -1,6 +1,13 @@
 export interface RateConfig {
+  /** Yield on the government's own ten-year bond. */
+  bondYield: number;
+  /** Part of that yield that pays for the chance the government itself defaults. */
+  defaultSpread: number;
+  /** bondYield - defaultSpread. */
   rf: number;
+  /** Equity risk premium for a mature market. */
   erp: number;
+  /** Extra premium for the country. */
   crp: number;
   taxRate: number;
   /** Upper limit on perpetual growth: no company outgrows its economy for ever. */
@@ -13,30 +20,41 @@ export interface RateConfig {
 /**
  * These are fixed assumptions, not live rates. Update them by hand each quarter
  * and change RATES_AS_OF at the same time: the date is shown next to every valuation.
+ *
+ * Bond yields: closing yields on 24 December 2026.
+ * Mature-market premium (4.20%) and US spread (0.22%): Aswath Damodaran, NYU Stern, July 2026.
+ * India's default spread (1.87%) and country premium (2.85%): the same author, January 2026.
+ *
+ * India's bond yield already contains its default spread. The spread is taken out
+ * before the country premium goes in, otherwise country risk is counted twice.
  */
-export const RATES_AS_OF = "mid-2026";
+export const RATES_AS_OF = "24 December 2026";
 
-const US: RateConfig = {
-  rf: 0.042, // 10-year Treasury
-  erp: 0.05,
-  crp: 0,
+const withRiskFree = (c: Omit<RateConfig, "rf">): RateConfig => ({ ...c, rf: c.bondYield - c.defaultSpread });
+
+const US = withRiskFree({
+  bondYield: 0.0503,
+  defaultSpread: 0.0022,
+  erp: 0.042,
+  crp: 0.0022,
   taxRate: 0.21,
   gdpCap: 0.035,
   gTermDefault: 0.025,
   currency: "USD",
-};
+});
 
-const IN: RateConfig = {
-  rf: 0.07, // 10-year government bond
-  erp: 0.05,
-  crp: 0.03,
+const IN = withRiskFree({
+  bondYield: 0.0727,
+  defaultSpread: 0.0187,
+  erp: 0.042,
+  crp: 0.0285,
   taxRate: 0.2517,
-  gdpCap: 0.055,
+  gdpCap: 0.0525, // kept below the risk-free rate
   gTermDefault: 0.045,
   currency: "INR",
-};
+});
 
-/** Spread over the risk-free rate used as the pre-tax cost of debt. */
+/** Spread over the government bond yield used as the pre-tax cost of debt. */
 export const DEBT_SPREAD = 0.015;
 
 /**
