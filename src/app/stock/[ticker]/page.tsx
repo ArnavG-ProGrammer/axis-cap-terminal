@@ -683,7 +683,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
   const fetcher = (url: string) => fetch(url).then(res => res.json());
 
   // Cached Data Fetching
-  const { data: liveData, error: liveError, isLoading: isLiveLoading } = useSWR(`/api/quote?q=${rawTicker}`, fetcher, {
+  const { data: liveData, error: liveError, isLoading: isLiveLoading } = useSWR(`/api/quote?q=${encodeURIComponent(rawTicker)}`, fetcher, {
     revalidateOnFocus: true,
     dedupingInterval: 5000
   });
@@ -764,7 +764,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
       }
       setIsCompareSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${compareSearchQuery}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(compareSearchQuery)}`);
         const data = await res.json();
         if (data.quotes) {
            setCompareSearchResults(data.quotes);
@@ -982,42 +982,10 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
            return;
        }
 
-       const executionPrice = rawPrice;
-       const parsedQty = parseFloat(simQty);
-       
-       const determineCategory = (sym: string) => {
-          const s = sym.toUpperCase();
-          if (s.includes('BTC') || s.includes('ETH') || s.includes('SOL')) return 'Cryptocurrencies';
-          if (s.includes('GLD') || s.includes('SLV') || s.includes('OIL') || s.includes('XAU') || s.includes('XAG')) return 'Commodities';
-          if (s.includes('USD') || s.includes('EUR') || s.includes('GBP')) return 'Forex';
-          if (s.includes('SPY') || s.includes('QQQ')) return 'Market Indices';
-          return 'Equities';
-       };
-       const computedType = determineCategory(rawTicker || ticker);
-
-       const { data: existingAsset } = await supabase
-         .from('user_portfolios')
-         .select('*')
-         .eq('user_id', session.user.id)
-         .eq('symbol', rawTicker || ticker)
-         .maybeSingle();
-
-       if (existingAsset) {
-         const newTotalQty = existingAsset.qty + parsedQty;
-         const newAvgPrice = ((existingAsset.qty * existingAsset.price) + (parsedQty * executionPrice)) / newTotalQty;
-         await supabase
-           .from('user_portfolios')
-           .update({ qty: newTotalQty, price: newAvgPrice })
-           .eq('id', existingAsset.id);
-       } else {
-         const portfolioBlock = { user_id: session.user.id, symbol: rawTicker || ticker, name: assetName || ticker, type: computedType, qty: parsedQty, price: executionPrice };
-         const { error: pErr } = await supabase.from('user_portfolios').insert([portfolioBlock]);
-         if (pErr) throw pErr;
-       }
-
-       const transactionBlock = { user_id: session.user.id, symbol: rawTicker || ticker, asset_name: assetName || ticker, type: 'SIM_ADD', qty: parsedQty, execution_price: executionPrice, total_value: executionPrice * parsedQty, status: 'SIMULATED' };
-       const { error: tErr } = await supabase.from('user_transactions').insert([transactionBlock]);
-       if (tErr) throw tErr;
+       const { saveHolding } = await import('@/lib/portfolio/holdings');
+       await saveHolding(supabase, session.user.id, {
+         symbol: rawTicker || ticker, name: assetName || ticker, qty: Number(simQty), price: rawPrice, quoteType: liveData?.quoteType,
+       }, { type: 'SIM_ADD', status: 'SIMULATED' });
 
        setSimSuccess(true);
        setTimeout(() => {
@@ -1026,7 +994,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
        }, 2000);
      } catch (err: any) {
        console.error("Could not add holding", err);
-       alert("The holding could not be saved. Please try again.");
+       alert(err instanceof Error ? err.message : "The holding could not be saved. Please try again.");
      } finally {
        setIsInjecting(false);
      }
@@ -1943,7 +1911,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
         {/* PORTFOLIO SLIDE-IN PANEL */}
         <div className={`fixed top-0 right-0 h-full w-full sm:w-96 bg-[#0a0a0a] border-l border-[#262626] shadow-2xl z-[100] transform transition-transform duration-300 ease-in-out ${isPortfolioOpen ? 'translate-x-0' : 'translate-x-full'}`}>
           <div className="flex items-center justify-between p-6 border-b border-[#262626]">
-            <h2 className="text-xl font-bold text-white tracking-widest uppercase">Manage Portfolio</h2>
+            <h2 className="text-xl font-bold text-white tracking-widest uppercase">Your holding</h2>
             <button onClick={() => setIsPortfolioOpen(false)} className="text-gray-500 hover:text-white transition-colors">
               <X size={24} />
             </button>
@@ -1987,7 +1955,7 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
              </div>
 
              <div className="pt-4 border-t border-[#262626]">
-                <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-4">Impact Calculation</h3>
+                <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-4">Estimate</h3>
                 <div className="flex justify-between items-center mb-2">
                    <span className="text-gray-500 text-sm">Estimated {portfolioAction === 'add' ? 'Cost' : 'Return'}:</span>
                    <span className="font-mono text-white text-lg">
@@ -2002,48 +1970,24 @@ export default function StockDetail({ params }: { params: Promise<{ ticker: stri
                      const { supabase } = await import('@/lib/supabase');
                      const { data: { session } } = await supabase.auth.getSession();
                      if (!session) { alert("Please login to manage your portfolio."); return; }
-                     const parsedQty = portfolioAction === 'add' ? Number(portfolioShares) : -Number(portfolioShares);
-                     if (parsedQty === 0) return;
-                     
-                     // Upsert Portfolio
-                     const { data: existingAsset } = await supabase.from('user_portfolios').select('*').eq('user_id', session.user.id).eq('symbol', ticker).maybeSingle();
-                     
-                     if (existingAsset) {
-                       const newTotalQty = existingAsset.qty + parsedQty;
-                       if (newTotalQty < 0) { alert(`You only hold ${existingAsset.qty}.`); return; }
-                       // Selling does not change what the remaining shares cost.
-                       const newAvgPrice = parsedQty < 0 ? existingAsset.price : ((existingAsset.qty * existingAsset.price) + (parsedQty * displayPrice)) / newTotalQty;
-                       await supabase.from('user_portfolios').update({ qty: newTotalQty, price: newAvgPrice }).eq('id', existingAsset.id);
-                     } else {
-                       if (parsedQty < 0) { alert(`You do not hold ${ticker}.`); return; }
-                       const mappedType = isIndianStock ? 'Equities' : 'Equities'; // Default mapping
-                       await supabase.from('user_portfolios').insert([{ user_id: session.user.id, symbol: ticker, name: assetName || ticker, type: mappedType, qty: parsedQty, price: displayPrice }]);
-                     }
+                     const { saveHolding, sellHolding } = await import('@/lib/portfolio/holdings');
+                     // Always save the price in the asset's own currency, not the one picked for the chart.
+                     const holding = { symbol: rawTicker || ticker, name: assetName || ticker, qty: Number(portfolioShares), price: rawPrice, quoteType: liveData?.quoteType };
+                     if (portfolioAction === 'add') await saveHolding(supabase, session.user.id, holding, { type: 'BUY', status: 'LIVE' });
+                     else await sellHolding(supabase, session.user.id, holding);
 
-                     // Log Transaction
-                     const txPayload = {
-                       user_id: session.user.id,
-                       type: portfolioAction === 'add' ? 'BUY' : 'SELL',
-                       symbol: ticker,
-                       asset_name: assetName || ticker,
-                       qty: Math.abs(parsedQty),
-                       execution_price: displayPrice,
-                       total_value: Math.abs(parsedQty) * displayPrice,
-                       status: 'LIVE'
-                     };
-                     await supabase.from('user_transactions').insert([txPayload]);
-                     
-                     alert(`Portfolio successfully updated with ${ticker}`);
+                     alert(`Your ${ticker} holding is saved.`);
                      setIsPortfolioOpen(false);
                      setPortfolioShares('');
                    } catch(e: any) {
-                     alert("Transaction failed: " + e.message);
+                     console.error(e);
+                     alert(e instanceof Error ? e.message : "The holding could not be saved. Please try again.");
                    }
                 }}
                 disabled={!portfolioShares || Number(portfolioShares) <= 0}
                 className="w-full bg-[#34d74a] text-black font-black uppercase tracking-widest py-4 rounded-lg hover:bg-[#208f2f] transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-8"
              >
-                Execute Transaction
+                Save to portfolio
              </button>
           </div>
         </div>

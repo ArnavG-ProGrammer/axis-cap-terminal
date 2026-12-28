@@ -3,6 +3,7 @@ import YahooFinance from 'yahoo-finance2';
 
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
+import { mainUnit } from '@/lib/money';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -37,7 +38,8 @@ export async function GET(req: Request) {
       symbol: q.symbol,
       name: q.longName || q.shortName || q.symbol,
       type: q.quoteType === 'CRYPTOCURRENCY' ? 'CRYPTO' : q.quoteType === 'CURRENCY' ? 'FOREX' : (q.quoteType === 'FUTURE' || q.quoteType === 'COMMODITY' ? 'COMMODITY' : 'EQUITY'),
-      price: q.regularMarketPrice || 0,
+      price: (q.regularMarketPrice || 0) * mainUnit(q.currency).factor,
+      currency: mainUnit(q.currency).currency,
       change: q.regularMarketChangePercent || 0,
       region: (q.exchange === 'NSI' || q.exchange === 'NSE' || q.exchange === 'BSE' || q.symbol.endsWith('.NS') || q.symbol.endsWith('.BO')) ? 'INDIA' : (q.quoteType === 'CRYPTOCURRENCY' || q.quoteType === 'CURRENCY' || q.quoteType === 'FUTURE' || q.quoteType === 'COMMODITY' ? 'GLOBAL' : 'US')
     }));

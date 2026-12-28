@@ -22,7 +22,7 @@ const INDICES = [
 ];
 
 export default function Home() {
-  const { currencySymbol, getConvertedPrice, getNativeCurrencySymbol } = useCurrency();
+  const { currencySymbol, getConvertedPrice, getNativeCurrencySymbol, ratesOk } = useCurrency();
   const [indices, setIndices] = useState<Record<string, { price: number; change: number }> | null>(null);
 
   useEffect(() => {
@@ -83,7 +83,7 @@ export default function Home() {
       }
     };
     fetchDashboardState();
-  }, [getConvertedPrice]);
+  }, []);
 
   const holdings = portfolioData.map((h) => ({
     symbol: h.symbol as string,
@@ -148,6 +148,8 @@ export default function Home() {
         <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl overflow-hidden shadow-lg mb-6">
           <TickerTape colorTheme="dark" displayMode="compact" />
         </div>
+
+        {!ratesOk && portfolioData.length > 0 && <p role="status" className="text-xs text-yellow-500">Live exchange rates could not be loaded, so converted totals use rough rates.</p>}
 
         {/* MARKET OVERVIEW */}
         <section>

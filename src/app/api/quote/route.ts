@@ -3,6 +3,7 @@ import YahooFinance from 'yahoo-finance2';
 
 import { cachedYahooFetch } from '@/lib/yahoo/cache';
 import { CACHE_CONFIG } from '@/lib/yahoo/config';
+import { mainUnit } from '@/lib/money';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -22,6 +23,12 @@ export async function GET(req: Request) {
       // 1. Fetch live quote
       const quote = await cachedYahooFetch(`quote:${q}`, () => yahooFinance.quote(q), CACHE_CONFIG.TTL_QUOTE).catch(() => null);
       
+      if (!quote) {
+        return NextResponse.json({ error: 'Asset not found' }, { status: 404 });
+      }
+      // Prices in pence or cents become pounds or dollars before they leave this route.
+      const { currency, factor } = mainUnit(quote.currency);
+
       // 2. Fetch full SEC fundamentals & detailed pricing using quoteSummary
       const summary = await cachedYahooFetch(`summary:${q}`, () => yahooFinance.quoteSummary(q, {
         modules: ['price', 'defaultKeyStatistics', 'financialData', 'insiderTransactions', 'netSharePurchaseActivity', 'assetProfile', 'summaryDetail']
@@ -55,10 +62,10 @@ export async function GET(req: Request) {
       
       const historicalPrices = historyDaily.map((h: any) => ({
          date: h.date ? new Date(h.date).toISOString() : new Date().toISOString(),
-         open: h.open || h.close,
-         high: h.high || h.close,
-         low: h.low || h.close,
-         price: h.close,
+         open: (h.open || h.close) * factor,
+         high: (h.high || h.close) * factor,
+         low: (h.low || h.close) * factor,
+         price: h.close * factor,
          // Multiply a price by this to add back dividends paid since that day.
          adj: h.adjClose > 0 && h.close > 0 ? h.adjClose / h.close : 1,
          volume: h.volume || 0
@@ -77,10 +84,10 @@ export async function GET(req: Request) {
       const historyIntraday = chartData?.quotes || [];
       const intradayPrices = historyIntraday.map((h: any) => ({
          date: h.date ? new Date(h.date).toISOString() : new Date().toISOString(),
-         open: h.open || h.close,
-         high: h.high || h.close,
-         low: h.low || h.close,
-         price: h.close,
+         open: (h.open || h.close) * factor,
+         high: (h.high || h.close) * factor,
+         low: (h.low || h.close) * factor,
+         price: h.close * factor,
          volume: h.volume || 0
       })).filter((c: any) => c.price > 0);
 
@@ -98,21 +105,18 @@ export async function GET(req: Request) {
       const historyMediumTerm = mediumTermData?.quotes || [];
       const mediumTermPrices = historyMediumTerm.map((h: any) => ({
          date: h.date ? new Date(h.date).toISOString() : new Date().toISOString(),
-         open: h.open || h.close,
-         high: h.high || h.close,
-         low: h.low || h.close,
-         price: h.close,
+         open: (h.open || h.close) * factor,
+         high: (h.high || h.close) * factor,
+         low: (h.low || h.close) * factor,
+         price: h.close * factor,
          volume: h.volume || 0
       })).filter((c: any) => c.price > 0);
 
-      if (!quote) {
-        return NextResponse.json({ error: 'Asset not found' }, { status: 404 });
-      }
 
       // Merge data intelligently
-      const price = quote.regularMarketPrice || summary?.price?.regularMarketPrice || 0;
-      const prevClose = quote.regularMarketPreviousClose || summary?.price?.regularMarketPreviousClose || price;
-      const change = quote.regularMarketChange || (price - prevClose);
+      const price = (quote.regularMarketPrice || summary?.price?.regularMarketPrice || 0) * factor;
+      const prevClose = (quote.regularMarketPreviousClose || summary?.price?.regularMarketPreviousClose || 0) * factor || price;
+      const change = quote.regularMarketChange ? quote.regularMarketChange * factor : price - prevClose;
       const changePercent = quote.regularMarketChangePercent 
         ? quote.regularMarketChangePercent 
         : (prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0);
@@ -124,12 +128,12 @@ export async function GET(req: Request) {
          volume: quote.regularMarketVolume || summary?.price?.regularMarketVolume || 0,
          marketCap: quote.marketCap || summary?.price?.marketCap || 0,
          name: quote.shortName || quote.longName || q,
-         currency: quote.currency || 'USD',
-         financialCurrency: summary?.financialData?.financialCurrency || quote.financialCurrency || quote.currency || 'USD',
-         open: quote.regularMarketOpen || 0,
-         dayHigh: quote.regularMarketDayHigh || 0,
-         dayLow: quote.regularMarketDayLow || 0,
-         previousClose: quote.regularMarketPreviousClose || 0,
+         currency,
+         financialCurrency: summary?.financialData?.financialCurrency || quote.financialCurrency || currency,
+         open: (quote.regularMarketOpen || 0) * factor,
+         dayHigh: (quote.regularMarketDayHigh || 0) * factor,
+         dayLow: (quote.regularMarketDayLow || 0) * factor,
+         previousClose: (quote.regularMarketPreviousClose || 0) * factor,
          asOf: quote.regularMarketTime ? new Date(quote.regularMarketTime).toISOString() : null,
          enterpriseValue: summary?.defaultKeyStatistics?.enterpriseValue || 0,
          enterpriseToRevenue: summary?.defaultKeyStatistics?.enterpriseToRevenue || 0,
@@ -153,8 +157,8 @@ export async function GET(req: Request) {
          // Crypto / FX specialized metrics
          circulatingSupply: quote.circulatingSupply || summary?.defaultKeyStatistics?.circulatingSupply || 0,
          maxSupply: quote.maxSupply || summary?.defaultKeyStatistics?.maxSupply || 0,
-         bid: quote.bid || 0,
-         ask: quote.ask || 0,
+         bid: (quote.bid || 0) * factor,
+         ask: (quote.ask || 0) * factor,
 
          // Cash flow and income
          freeCashflow: summary?.financialData?.freeCashflow || 0,
@@ -176,10 +180,10 @@ export async function GET(req: Request) {
          totalDebt: summary?.financialData?.totalDebt || 0,
          totalCash: summary?.financialData?.totalCash || 0,
   
-         fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh || 0,
-         fiftyTwoWeekLow: quote.fiftyTwoWeekLow || 0,
-         fiftyDayAverage: quote.fiftyDayAverage || 0,
-         twoHundredDayAverage: quote.twoHundredDayAverage || 0,
+         fiftyTwoWeekHigh: (quote.fiftyTwoWeekHigh || 0) * factor,
+         fiftyTwoWeekLow: (quote.fiftyTwoWeekLow || 0) * factor,
+         fiftyDayAverage: (quote.fiftyDayAverage || 0) * factor,
+         twoHundredDayAverage: (quote.twoHundredDayAverage || 0) * factor,
          
          // Institutional Form 4 Data
          insiderTransactions: summary?.insiderTransactions?.transactions || [],

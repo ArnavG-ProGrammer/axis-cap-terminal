@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useCurrency } from "@/components/CurrencyContext";
 import { useAuth } from "@/lib/AuthContext";
 import { supabase } from "@/lib/supabase";
+import { saveHolding } from "@/lib/portfolio/holdings";
 
 const MARKET_POOLS = {
   'S&P 500': ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "BRK-B", "LLY", "AVGO", "JPM", "V", "MA", "UNH", "XOM", "JNJ", "HD", "PG", "COST", "MRK", "ABBV", "CRM", "CVX", "NFLX", "AMD", "PEP", "KO", "WMT", "TMO", "MCD", "CSCO"],
@@ -375,75 +376,17 @@ function SwipeDeck({ onExit }: { onExit: () => void }) {
       return;
     }
 
+    const asset = amountModal.asset;
     try {
-      const parsedQty = parseFloat(sharesAmount);
-      if (isNaN(parsedQty) || parsedQty <= 0) {
-        alert("Please enter a valid amount of shares.");
-        return;
-      }
-
-      const asset = amountModal.asset;
-
-      // 1. Normalize Type Map for Portfolio Alignment
-      let mappedType = "Equities";
-      const qType = asset.type || asset.quoteType || "EQUITY";
-      if(qType === "CRYPTOCURRENCY" || qType === "CRYPTO") mappedType = "Cryptocurrencies";
-      if(qType === "CURRENCY" || qType === "FOREX") mappedType = "Forex";
-      if(qType === "ETF" || qType === "MUTUALFUND") mappedType = "Market Indices";
-      if(qType === "COMMODITY" || qType === "FUTURE") mappedType = "Commodities";
-
-      // 2. Insert or Update Portfolio (Upsert Logic)
-      const { data: existingAsset } = await supabase
-        .from('user_portfolios')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('symbol', asset.symbol)
-        .maybeSingle();
-
-      if (existingAsset) {
-        const newTotalQty = existingAsset.qty + parsedQty;
-        const newAvgPrice = ((existingAsset.qty * existingAsset.price) + (parsedQty * asset.price)) / newTotalQty;
-        const { error: pError } = await supabase
-          .from('user_portfolios')
-          .update({ qty: newTotalQty, type: mappedType, price: newAvgPrice })
-          .eq('id', existingAsset.id);
-        if (pError) throw pError;
-      } else {
-        // Insert new row
-        const newAsset = {
-          user_id: user.id,
-          symbol: asset.symbol,
-          name: asset.name,
-          type: mappedType,
-          qty: parsedQty,
-          price: asset.price
-        };
-        const { error: pError } = await supabase.from('user_portfolios').insert([newAsset]);
-        if (pError) throw pError;
-      }
-
-      // 3. Insert into Transactions
-      const transactionPayload = {
-        user_id: user.id,
-        type: 'BUY',
-        symbol: asset.symbol,
-        asset_name: asset.name || asset.symbol,
-        qty: parsedQty,
-        execution_price: asset.price,
-        total_value: parsedQty * asset.price,
-        status: 'LIVE'
-      };
-
-      const { error: tError } = await supabase.from('user_transactions').insert([transactionPayload]);
-      if (tError) {
-         console.warn("Transaction log failed, but portfolio updated.", tError);
-      }
-
-      alert(`Successfully added ${sharesAmount} shares of ${asset.symbol} to your portfolio!`);
-    } catch (e: any) {
+      await saveHolding(supabase, user.id, {
+        symbol: asset.symbol, name: asset.name || asset.symbol, qty: Number(sharesAmount), price: asset.price, quoteType: asset.type || asset.quoteType,
+      }, { type: 'BUY', status: 'LIVE' });
+    } catch (e) {
       console.error(e);
-      alert("Failed to add asset to portfolio: " + e.message);
+      alert(e instanceof Error ? e.message : "The holding could not be saved. Please try again.");
+      return;
     }
+    alert(`Added ${sharesAmount} of ${asset.symbol} to your portfolio.`);
 
     setAmountModal({ isOpen: false, asset: null });
     setDeck(prev => prev.slice(1));

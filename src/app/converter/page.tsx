@@ -15,12 +15,6 @@ export default function ConverterPage() {
   const [liveRates, setLiveRates] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
 
-  // Fallback defaults if API fails
-  const FALLBACK_RATES: Record<string, number> = {
-    USD: 1, INR: 92.37, EUR: 0.92, GBP: 0.79, JPY: 151.40, CAD: 1.36, AUD: 1.52, 
-    BTC: 0.000015, ETH: 0.00030, XAU: 0.00043, XAG: 0.036
-  };
-
   useEffect(() => {
     const fetchLiveCrossRates = async () => {
        setIsLoading(true);
@@ -42,8 +36,8 @@ export default function ConverterPage() {
           const newRates: Record<string, number> = { USD: 1 };
 
           await Promise.all(pairsToFetch.map(async (pair) => {
-             const res = await fetch(`/api/quote?q=${pair.symbol}`);
-             if (res.ok) {
+             const res = await fetch(`/api/quote?q=${encodeURIComponent(pair.symbol)}&history=0`).catch(() => null);
+             if (res?.ok) {
                 const data = await res.json();
                 if (data.price && data.price > 0) {
                    if (pair.inverted) {
@@ -55,12 +49,11 @@ export default function ConverterPage() {
              }
           }));
 
-          // Merge fetched rates over fallbacks to ensure absolute safety
-          setLiveRates({ ...FALLBACK_RATES, ...newRates });
+          setLiveRates(newRates);
 
        } catch (error) {
           console.error("Failed to load live FX engine", error);
-          setLiveRates(FALLBACK_RATES);
+          setLiveRates({});
        } finally {
           setIsLoading(false);
        }
@@ -70,7 +63,7 @@ export default function ConverterPage() {
   }, []);
 
   const getResult = () => {
-    if (isLoading || !liveRates[fromAsset] || !liveRates[toAsset]) return 0;
+    if (isLoading || !liveRates[fromAsset] || !liveRates[toAsset]) return null;
     
     let effectiveAmount = amount;
     if (fromAsset === 'XAU' || fromAsset === 'XAG') {
@@ -110,17 +103,14 @@ export default function ConverterPage() {
 
       <div className="bg-[#0a0a0a] border border-[#262626] rounded-2xl p-8 max-w-4xl relative overflow-hidden shadow-2xl">
          <div className="absolute top-0 right-0 p-4">
-            {isLoading ? 
-              <span className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase tracking-widest"><Loader2 size={12} className="animate-spin"/> Syncing Live V8 APIs...</span> : 
-              <span className="flex items-center gap-2 text-xs font-bold text-[#34d74a] uppercase tracking-widest"><Activity size={12} className="animate-pulse"/> Real-Time Pricing Active</span>
-            }
+            {isLoading && <span className="flex items-center gap-2 text-xs text-gray-400"><Loader2 size={12} className="animate-spin"/> Loading rates...</span>}
          </div>
 
          <div className="flex flex-col md:flex-row items-center gap-6 mt-8">
             
             {/* FROM BLOCK */}
             <div className="flex-1 w-full bg-[#111] p-6 rounded-xl border border-[#262626] shadow-inner">
-               <label className="text-xs font-bold uppercase text-gray-500 block mb-3">Origin Asset</label>
+               <label className="text-xs font-bold uppercase text-gray-500 block mb-3">From</label>
                <div className="flex flex-wrap gap-2 bg-[#111] p-3 rounded-lg border border-[#262626]">
               {ASSET_LIST.map(asset => (
                 <button
@@ -165,7 +155,7 @@ export default function ConverterPage() {
             {/* TO BLOCK */}
             <div className="flex-1 w-full bg-[#1A1A1A] p-6 rounded-xl border border-[#34d74a]/30 relative overflow-hidden shadow-[0_0_30px_rgba(52,215,74,0.05)]">
                <div className="absolute top-0 left-0 w-1.5 h-full bg-[#34d74a]"></div>
-               <label className="text-xs font-bold uppercase text-[#34d74a] block mb-3 pl-2">Target Equivalence</label>
+               <label className="text-xs font-bold uppercase text-[#34d74a] block mb-3 pl-2">To</label>
                <div className="flex items-center gap-4 border-b border-[#262626] pb-2 pl-2">
                  <select 
                     value={toAsset} 
@@ -181,7 +171,7 @@ export default function ConverterPage() {
                  ) : (
                     <div className="w-full text-right overflow-x-auto no-scrollbar whitespace-nowrap px-2">
                        <span className="text-2xl lg:text-3xl font-black text-white leading-tight">
-                         {currentResult.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: (toAsset === 'BTC' || toAsset === 'ETH' || toAsset === 'XAU' || toAsset === 'XAG') ? 6 : 2 })}
+                         {currentResult === null ? 'No rate' : currentResult.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: (toAsset === 'BTC' || toAsset === 'ETH' || toAsset === 'XAU' || toAsset === 'XAG') ? 6 : 2 })}
                        </span>
                     </div>
                  )}
@@ -196,8 +186,13 @@ export default function ConverterPage() {
                <Activity size={14} className="text-[#34d74a]" /> 
                Rate: 1 {fromAsset} <ArrowRightLeft size={12} className="mx-1" /> {(liveRates[toAsset] / liveRates[fromAsset]).toLocaleString('en-US', {maximumFractionDigits: 6})} {toAsset}
             </span>
-            <span className="text-xs font-bold uppercase tracking-widest text-gray-600">Strict Live API Node Enabled</span>
+            <span className="text-xs text-gray-400">Gold and silver use futures prices, which differ a little from spot.</span>
          </div>
+         )}
+         {!isLoading && currentResult === null && (
+         <p role="alert" className="mt-8 pt-6 border-t border-[#262626] text-sm text-gray-300">
+            The rate for {!liveRates[fromAsset] ? fromAsset : toAsset} could not be loaded, so nothing is converted. Reload the page to try again.
+         </p>
          )}
       </div>
 

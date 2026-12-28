@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { Tooltip as UITooltip } from "@/components/Tooltip";
 import { useCurrency } from "@/components/CurrencyContext";
 import { supabase } from "@/lib/supabase";
+import { categoryOf, parseHoldingsCsv, saveHolding } from "@/lib/portfolio/holdings";
 import { useRouter } from "next/navigation";
 import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 
@@ -16,7 +17,7 @@ const INITIAL_PORTFOLIO: any[] = [];
 
 export default function PortfolioPage() {
   const router = useRouter();
-  const { currencySymbol, getConvertedPrice, getNativeCurrencySymbol } = useCurrency();
+  const { currencySymbol, getConvertedPrice, getNativeCurrencySymbol, ratesOk } = useCurrency();
   const [activeTab, setActiveTab] = useState('Equities');
   const [portfolioList, setPortfolioList] = useState<any[]>(INITIAL_PORTFOLIO);
   const [userId, setUserId] = useState<string | null>(null);
@@ -135,11 +136,13 @@ export default function PortfolioPage() {
      setPortfolioList(prev => prev.map(a => a.id === id ? { ...a, qty: newQty } : a));
      
      try {
-       await supabase.from('user_portfolios').update({ qty: newQty }).eq('id', id);
+       const { error } = await supabase.from('user_portfolios').update({ qty: newQty }).eq('id', id);
+       if (error) throw error;
        // We let SWR revalidate in the background silently
      } catch (err) {
        console.error("Failed to update qty", err);
        setPortfolioList(prevList);
+       alert("The quantity could not be saved.");
      }
   };
 
@@ -152,11 +155,13 @@ export default function PortfolioPage() {
      setPortfolioList(prev => prev.filter(a => a.id !== id));
      
      try {
-       await supabase.from('user_portfolios').delete().eq('id', id);
+       const { error } = await supabase.from('user_portfolios').delete().eq('id', id);
+       if (error) throw error;
        // We let SWR revalidate in the background silently
      } catch (err) {
        console.error("Failed to delete asset", err);
        setPortfolioList(prevList);
+       alert("The holding could not be removed.");
      }
   };
 
@@ -268,7 +273,7 @@ export default function PortfolioPage() {
       return { portfolio: [], transactions: [] };
   };
 
-  const { data: cloudData, error: cloudError, isLoading: isCloudLoading } = useSWR('cloud_portfolio', portfolioFetcher, {
+  const { isLoading: isCloudLoading, mutate: reloadPortfolio } = useSWR('cloud_portfolio', portfolioFetcher, {
      revalidateOnFocus: true,
      dedupingInterval: 5000,
      onSuccess: (data) => {
@@ -328,11 +333,10 @@ export default function PortfolioPage() {
        const { error: tErr } = await supabase.from('user_transactions').insert([txPayload]);
        if (tErr) throw tErr;
 
-       if (newMasterQty <= 0) {
-          await supabase.from('user_portfolios').delete().eq('id', asset.id);
-       } else {
-          await supabase.from('user_portfolios').update({ qty: newMasterQty }).eq('id', asset.id);
-       }
+       const { error: pErr } = newMasterQty <= 0
+          ? await supabase.from('user_portfolios').delete().eq('id', asset.id)
+          : await supabase.from('user_portfolios').update({ qty: newMasterQty }).eq('id', asset.id);
+       if (pErr) throw pErr;
        
        setTransactions(prev => [...prev, { ...txPayload, timestamp: new Date().toISOString() }]);
        if (newMasterQty <= 0) {
@@ -342,7 +346,7 @@ export default function PortfolioPage() {
        }
     } catch (err: any) {
        console.error("Failed to sell lot", err);
-       alert("Failed to execute sell: " + JSON.stringify(err));
+       alert("The sale could not be saved. Please check the holding and try again.");
     }
   };
 
@@ -355,7 +359,7 @@ export default function PortfolioPage() {
       }
       setIsSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${searchQuery}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
         const data = await res.json();
         const results = data.quotes || [];
         
@@ -376,17 +380,7 @@ export default function PortfolioPage() {
   }, [searchQuery]);
 
   const handleSelectToDraft = (asset: any) => {
-     let mappedType = "Equities";
-     if(asset.quoteType === "CRYPTOCURRENCY") mappedType = "Cryptocurrencies";
-     if(asset.quoteType === "CURRENCY") mappedType = "Forex";
-     if(asset.quoteType === "ETF" || asset.quoteType === "MUTUALFUND") mappedType = "Market Indices";
-     if(asset.quoteType === "COMMODITY" || asset.quoteType === "FUTURE") mappedType = "Commodities";
-
-     setSelectedAsset({
-       symbol: asset.symbol,
-       name: asset.shortname || asset.longname,
-       type: mappedType
-     });
+     setSelectedAsset({ symbol: asset.symbol, name: asset.shortname || asset.longname || asset.symbol, quoteType: asset.quoteType });
      setSearchResults([]);
      setSearchQuery("");
   };
@@ -402,136 +396,55 @@ export default function PortfolioPage() {
   });
 
   const handleConfirmAdd = async () => {
-     if(!selectedAsset || !userId) return;
+     if (!selectedAsset || !userId) return;
      setIsSyncing(true);
-
-     let executionPrice = 0;
      try {
-        const res = await fetch(`/api/quote?q=${selectedAsset.symbol}`);
-        if (res.ok) {
-           const data = await res.json();
-           executionPrice = data.price || 0;
-        }
-     } catch (err) {
-        console.error("Pricing hook failed", err);
-     }
-
-     const mappedType = selectedAsset.type;
-
-     try {
-       const { data: existingAsset } = await supabase
-         .from('user_portfolios')
-         .select('*')
-         .eq('user_id', userId)
-         .eq('symbol', selectedAsset.symbol)
-         .maybeSingle();
-         
-       if (existingAsset) {
-          const parsedQty = parseFloat(assetQty);
-          const newTotalQty = existingAsset.qty + parsedQty;
-          const newAvgPrice = ((existingAsset.qty * existingAsset.price) + (parsedQty * executionPrice)) / newTotalQty;
-          await supabase
-            .from('user_portfolios')
-            .update({ qty: newTotalQty, price: newAvgPrice })
-            .eq('id', existingAsset.id);
-            
-          // Update Local State for UI
-          setPortfolioList(prev => prev.map(a => a.id === existingAsset.id ? { ...a, qty: newTotalQty, price: newAvgPrice } : a));
-       } else {
-         const newAsset = {
-           user_id: userId,
-           symbol: selectedAsset.symbol,
-           name: selectedAsset.name,
-           type: mappedType,
-           qty: parseFloat(assetQty),
-           price: executionPrice
-         };
-         await supabase.from('user_portfolios').insert([newAsset]);
-         setPortfolioList([newAsset, ...portfolioList]);
-       }
-
-       const newTransaction = {
-         user_id: userId,
-         symbol: selectedAsset.symbol,
-         asset_name: selectedAsset.name,
-         type: 'SIM_ADD',
-         qty: parseFloat(assetQty),
-         execution_price: executionPrice,
-         total_value: executionPrice * parseFloat(assetQty),
-         status: 'SIMULATED'
-       };
-       await supabase.from('user_transactions').insert([newTransaction]);
-
+       const res = await fetch(`/api/quote?q=${encodeURIComponent(selectedAsset.symbol)}&history=0`);
+       const price = res.ok ? (await res.json()).price || 0 : 0;
+       await saveHolding(supabase, userId, { ...selectedAsset, qty: Number(assetQty), price }, { type: 'SIM_ADD', status: 'SIMULATED' });
+       await reloadPortfolio();
+       setActiveTab(categoryOf(selectedAsset.symbol, selectedAsset.quoteType));
+       setShowAddModal(false);
+       setSelectedAsset(null);
+       setAssetQty("1");
      } catch (e) {
        console.error("Could not save the holding", e);
-       alert("The holding could not be saved. Please try again.");
+       alert(e instanceof Error ? e.message : "The holding could not be saved. Please try again.");
+     } finally {
+       setIsSyncing(false);
      }
-
-     setIsSyncing(false);
-     setShowAddModal(false);
-     setSelectedAsset(null);
-     setAssetQty("1");
   };
 
   const handleCsvUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-     const file = event.target.files?.[0];
+     const input = event.target;
+     const file = input.files?.[0];
      if (!file || !userId) return;
-     
-     const reader = new FileReader();
-     reader.onload = async (e) => {
+     const { rows, skipped } = parseHoldingsCsv(await file.text());
+     input.value = ""; // lets the same file be chosen again
+     if (rows.length === 0) {
+        alert("No holdings were found. The first line should be Symbol,Name,Qty,Price, with one holding per line under it.");
+        return;
+     }
+     setIsSyncing(true);
+     const failed: string[] = [];
+     for (const row of rows) {
         try {
-           const text = e.target?.result as string;
-           const lines = text.split('\n');
-           const syncPayload = [];
-
-           const determineCategory = (sym: string) => {
-              const s = sym.toUpperCase();
-              if (s.includes('BTC') || s.includes('ETH') || s.includes('SOL') || s.includes('DOGE') || s.includes('XRP')) return 'Cryptocurrencies';
-              if (s.includes('GLD') || s.includes('SLV') || s.includes('OIL') || s.includes('XAU') || s.includes('XAG')) return 'Commodities';
-              if (s.includes('USD') || s.includes('EUR') || s.includes('GBP') || s.includes('JPY')) return 'Forex';
-              if (s.includes('SPY') || s.includes('QQQ') || s.includes('DIA') || s.includes('VTI')) return 'Market Indices';
-              return 'Equities';
-           };
-
-           // Basic parsing assuming: Symbol, Name, Qty, Price
-           for (let i = 1; i < lines.length; i++) {
-              if (!lines[i].trim()) continue;
-              const cols = lines[i].split(',');
-              if (cols.length >= 4) {
-                 const symbol = cols[0].replace(/"/g, '').trim();
-                 const name = cols[1].replace(/"/g, '').trim();
-                 const qty = parseFloat(cols[2].replace(/"/g, '').trim());
-                 const price = parseFloat(cols[3].replace(/"/g, '').trim());
-                 
-                 if (!isNaN(qty) && !isNaN(price)) {
-                    syncPayload.push({
-                       user_id: userId, symbol, name, type: determineCategory(symbol), qty, price, change: 0
-                    });
-                 }
-              }
-           }
-
-           if (syncPayload.length > 0) {
-              const txPayload = syncPayload.map(a => ({
-                 user_id: userId, symbol: a.symbol, asset_name: a.name, type: 'SIM_IMPORT', qty: a.qty, execution_price: a.price, total_value: a.price * a.qty, status: 'SIMULATED'
-              }));
-
-              await Promise.all([
-                  supabase.from('user_portfolios').insert(syncPayload),
-                  supabase.from('user_transactions').insert(txPayload)
-              ]);
-
-              setPortfolioList([...syncPayload, ...portfolioList]);
-              setActiveTab('Equities');
-              alert(`Successfully imported ${syncPayload.length} holdings from CSV!`);
-              setShowCsvModal(false);
-           }
-        } catch (err) {
-           console.error("CSV Parse Error", err);
-           alert("Failed to parse CSV file. Ensure format is: Symbol,Name,Qty,Price.");
+           await saveHolding(supabase, userId, row, { type: 'SIM_IMPORT', status: 'SIMULATED' });
+        } catch (e) {
+           console.error(`Could not import ${row.symbol}`, e);
+           failed.push(row.symbol);
         }
-     };
-     reader.readAsText(file);
+     }
+     await reloadPortfolio();
+     setIsSyncing(false);
+     setActiveTab(categoryOf(rows[0].symbol));
+     setShowCsvModal(false);
+     const notes = [
+        `Imported ${rows.length - failed.length} of ${rows.length} holdings.`,
+        skipped > 0 && `Skipped ${skipped} line${skipped === 1 ? "" : "s"} without a valid symbol, quantity and price.`,
+        failed.length > 0 && `Not saved: ${failed.join(", ")}.`,
+     ];
+     alert(notes.filter(Boolean).join(" "));
   };
 
   return (
@@ -758,6 +671,8 @@ export default function PortfolioPage() {
              </div>
           </div>
         </div>
+
+        {!ratesOk && <p role="status" className="text-xs text-yellow-500">Live exchange rates could not be loaded, so converted totals use rough rates.</p>}
 
         {/* Tab Navigation */}
         <div className="flex border-b border-[#262626] mb-6 overflow-x-auto no-scrollbar">
